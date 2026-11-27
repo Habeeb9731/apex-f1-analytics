@@ -131,3 +131,60 @@
   --sidebar-border: oklch(1 0 0 / 13%);
   --sidebar-ring: oklch(0.62 0.22 28);
 }
+
+/* Apex mascot (components/apex-driver.tsx), animated like depower's robot. */
+.apex-driver {
+  filter: drop-shadow(0 10px 14px rgb(225 6 0 / 0.25)) drop-shadow(0 2px 3px rgb(28 29 34 / 0.25));
+  animation: ad-float 3.4s ease-in-out infinite;
+}
+.apex-driver .ad-head {
+  transform-box: view-box;
+  transform-origin: 60px 88px;
+  transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.apex-driver .ad-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.09s ease;
+}
+.apex-driver .ad-eyes.is-blinking {
+  transform: scaleY(0.12);
+}
+.ad-launcher:hover .apex-driver {
+  animation-play-state: paused;
+  transform: translateY(-3px) scale(1.04);
+  transition: transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes ad-float {
+  50% { transform: translateY(-4px); }
+}
+/* Entrance: hops up from below and lands with a little squash, then pumps its fist. */
+.ad-launcher.is-entering {
+  animation: ad-enter 0.9s cubic-bezier(0.25, 1, 0.35, 1) both;
+  transform-origin: 50% 100%;
+}
+@keyframes ad-enter {
+  0% { transform: translateY(120%) scale(0.6, 0.6); opacity: 0; }
+  45% { transform: translateY(-14%) scale(0.92, 1.1); opacity: 1; }
+  68% { transform: translateY(0) scale(1.1, 0.88); }
+  84% { transform: translateY(-3%) scale(0.97, 1.03); }
+  100% { transform: none; }
+}
+.apex-driver .ad-arm {
+  transform-box: view-box;
+  transform-origin: 81px 98px;
+}
+.apex-driver.is-pumping .ad-arm,
+.ad-launcher:hover .apex-driver .ad-arm {
+  animation: ad-pump 1.3s ease-in-out;
+}
+@keyframes ad-pump {
+  0%, 100% { transform: rotate(0deg); }
+  18% { transform: rotate(14deg) translateY(4px); }
+  36% { transform: rotate(-10deg) translateY(-3px); }
+  54% { transform: rotate(14deg) translateY(4px); }
+  72% { transform: rotate(-10deg) translateY(-3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .apex-driver, .ad-launcher.is-entering, .apex-driver .ad-arm { animation: none !important; }
+}
