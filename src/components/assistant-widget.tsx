@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Bot, Github, LogOut, MessageCircle, Send, Sparkles } from 'lucide-react';
+import { Bot, MessageCircle, Send, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -11,118 +11,115 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGro
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
 
-type AuthStatus = {
-  authenticated: boolean;
-  configured: boolean;
-  chatAvailable: boolean;
-  login?: string;
-  role?: 'admin' | 'user';
-  limit?: number;
-  remaining?: number;
-};
+type AskStatus = { available: boolean; owner?: boolean; limit?: number; remaining?: number | null };
 type ChatAction = { type: 'open_page'; page: string } | { type: 'select_race'; meeting_key: number; name: string };
-type ChatMessage = { role: 'user' | 'assistant'; content: string; action?: ChatAction };
+type ChatMessage = { role: 'user' | 'assistant'; content: string; action?: ChatAction; offTopic?: boolean };
 
-// Flip to true once the AI service is deployed; until then the dialog shows a "Coming soon" state.
-const ASSISTANT_ENABLED = false;
+const MAX_QUESTION = 300;
+const OFF_TOPIC = 'I can only help with Formula 1 and this dashboard. Try asking about the selected race, a driver or the standings.';
+const ERRORS: Record<string, string> = {
+  visitor_limit: 'You have used today’s 5 questions. Come back tomorrow.',
+  daily_limit: 'Ask Apex has reached today’s limit for everyone. Please try again tomorrow.',
+  burst_limit: 'Please wait a minute before asking again.',
+  unavailable: 'Ask Apex can’t answer right now. Please try again in a moment.',
+};
 
 const pagePaths: Record<string, string> = { overview: '/', race: '/race', compare: '/compare', telemetry: '/telemetry', strategy: '/strategy', standings: '/standings', drivers: '/drivers', circuit: '/circuit', weather: '/weather' };
+
+// Habeeb's own browser skips the limits: open the site once with ?ask_owner=<token> (or =off to remove it).
+function ownerKey(): string | null {
+  try {
+    const url = new URL(window.location.href);
+    const given = url.searchParams.get('ask_owner');
+    if (given) {
+      if (given === 'off') localStorage.removeItem('ask-owner');
+      else localStorage.setItem('ask-owner', given);
+      url.searchParams.delete('ask_owner');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
+    return localStorage.getItem('ask-owner');
+  } catch {
+    return null;
+  }
+}
 
 export function AssistantWidget({ context, onSelectRace }: { context: Record<string, unknown>; onSelectRace: (meetingKey: number) => void }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const owner = useRef<string | null>(null);
   const [open, setOpen] = useState(false);
-  const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [status, setStatus] = useState<AskStatus | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    if (params.get('assistant_error') === 'not_allowed') {
-      setError('This GitHub account has not been invited to use the race analyst.');
-      params.delete('assistant_error');
-      setOpen(true);
-    }
-    if (params.get('assistant') === '1') {
-      setOpen(true);
-      params.delete('assistant');
-      navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : '', hash: location.hash }, { replace: true });
-    }
-  }, [location.hash, location.pathname, location.search, navigate]);
+  const ownerHeaders = (): Record<string, string> => (owner.current ? { 'x-ask-owner': owner.current } : {});
+
+  useEffect(() => { owner.current = ownerKey(); }, []);
 
   useEffect(() => {
-    if (!open || !ASSISTANT_ENABLED) return;
+    if (!open || status) return;
     let cancelled = false;
-    fetch('/api/auth/status', { credentials: 'same-origin' })
-      .then(async response => {
-        if (!response.ok) throw new Error('Could not check sign-in status.');
-        return response.json() as Promise<AuthStatus>;
-      })
-      .then(status => { if (!cancelled) setAuth(status); })
-      .catch(() => { if (!cancelled) setError('The local AI service is not running. Start the app with npm run dev.'); });
+    fetch('/api/ask/status', { headers: ownerHeaders() })
+      .then(response => (response.ok ? response.json() as Promise<AskStatus> : Promise.reject(new Error())))
+      .then(next => { if (!cancelled) setStatus(next); })
+      .catch(() => { if (!cancelled) setStatus({ available: false }); });
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, status]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [messages, busy]);
-
-  function beginLogin() {
-    const returnTo = `${location.pathname}${location.search}${location.hash}`;
-    window.location.assign(`/api/auth/github?returnTo=${encodeURIComponent(returnTo)}`);
-  }
 
   function performAction(action?: ChatAction) {
     if (!action) return;
     if (action.type === 'select_race') {
-      const options = Array.isArray(context.grandPrixOptions) ? context.grandPrixOptions as Array<{meeting_key:number}> : [];
+      const options = Array.isArray(context.grandPrixOptions) ? context.grandPrixOptions as Array<{ meeting_key: number }> : [];
       if (!options.some(option => option.meeting_key === action.meeting_key)) return;
       onSelectRace(action.meeting_key);
       setOpen(false);
       return;
     }
-    const path = pagePaths[action.page];
-    if (!path) return;
+    const target = pagePaths[action.page];
+    if (!target) return;
     const query = new URLSearchParams(location.search);
-    navigate(`${path}${query.toString() ? `?${query.toString()}` : ''}`);
+    navigate(`${target}${query.toString() ? `?${query.toString()}` : ''}`);
     setOpen(false);
-  }
-
-  async function logout() {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-    setAuth(current => current ? { ...current, authenticated: false, login: undefined, role: undefined, remaining: undefined, limit: undefined } : current);
-    setMessages([]);
   }
 
   async function sendMessage(event?: FormEvent, suggested?: string) {
     event?.preventDefault();
-    const content = (suggested ?? draft).trim();
+    const content = (suggested ?? draft).trim().slice(0, MAX_QUESTION);
     if (!content || busy) return;
-    const prior = messages.slice(-6);
+    const history = messages.filter(m => !m.offTopic).slice(-8).map(({ role, content: text }) => ({ role, content: text }));
     setMessages(list => [...list, { role: 'user', content }]);
     setDraft('');
     setError('');
     setBusy(true);
     try {
-      const response = await fetch('/api/chat', {
+      const response = await fetch('/api/ask', {
         method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: content, history: prior.map(({ role, content: text }) => ({ role, content: text })), context }),
+        headers: { 'Content-Type': 'application/json', ...ownerHeaders() },
+        body: JSON.stringify({ question: content, history, context }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'The race analyst could not answer.');
-      setMessages(list => [...list, { role: 'assistant', content: data.answer, action: data.action }]);
-      setAuth(current => current ? { ...current, remaining: data.remaining } : current);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (data.error === 'visitor_limit') setStatus(current => current ? { ...current, remaining: 0 } : current);
+        throw new Error(ERRORS[data.error] || ERRORS.unavailable);
+      }
+      setMessages(list => [...list, data.on_topic
+        ? { role: 'assistant', content: data.answer, action: data.action }
+        : { role: 'assistant', content: OFF_TOPIC, offTopic: true }]);
+      if (typeof data.remaining === 'number') setStatus(current => current ? { ...current, remaining: data.remaining } : current);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The race analyst could not answer.');
+      setError(caught instanceof Error ? caught.message : ERRORS.unavailable);
     } finally {
       setBusy(false);
     }
   }
 
-  const canChat = !!auth?.chatAvailable && auth.remaining !== 0;
+  const canChat = !!status?.available && status.remaining !== 0;
+  const actionLabel = (action: ChatAction) => action.type === 'select_race' ? `Select ${action.name}` : `Open ${action.page}`;
 
   return <>
     <Button size="lg" className="fixed right-5 bottom-5 z-40 rounded-full shadow-lg shadow-primary/20" onClick={() => { setError(''); setOpen(true); }} aria-label="Open Apex race analyst">
@@ -134,42 +131,30 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
           <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Bot className="size-4" /></div>
           <div className="min-w-0 flex-1 space-y-0.5">
             <DialogTitle>Apex race analyst</DialogTitle>
-            <DialogDescription>Answers grounded in the selected dashboard data.</DialogDescription>
+            <DialogDescription>Answers grounded in the selected race data.</DialogDescription>
           </div>
-          {auth?.authenticated && <Badge variant="outline" className="mr-6 tabular-nums">{auth.remaining}/{auth.limit} today</Badge>}
+          {status?.available && typeof status.remaining === 'number' && <Badge variant="outline" className="mr-6 tabular-nums">{status.remaining}/{status.limit} today</Badge>}
         </DialogHeader>
 
-        {ASSISTANT_ENABLED ? <>
-        {!auth && !error && <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Spinner /> Checking access…</div>}
-        {error && <Alert variant="destructive"><AlertDescription role="alert">{error}</AlertDescription></Alert>}
+        {!status && <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Spinner /> Starting…</div>}
 
-        {auth && !auth.authenticated && <Empty className="border border-dashed">
+        {status && !status.available && <Empty className="border border-dashed">
           <EmptyHeader>
-            <EmptyMedia variant="icon"><Github /></EmptyMedia>
-            <EmptyTitle>Sign in to use the race analyst</EmptyTitle>
-            <EmptyDescription>The dashboard stays public. GitHub sign-in is only needed for AI chat; there is no separate account to create.</EmptyDescription>
+            <EmptyMedia variant="icon"><Sparkles /></EmptyMedia>
+            <EmptyTitle>Ask Apex is offline</EmptyTitle>
+            <EmptyDescription>The race analyst isn’t available right now. The dashboard works as usual.</EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            {!auth.configured
-              ? <Alert><AlertDescription>GitHub sign-in is not enabled yet. Configure the OAuth app, session secret, and allowed GitHub users on the server.</AlertDescription></Alert>
-              : <Button onClick={beginLogin}><Github data-icon="inline-start" /> Continue with GitHub</Button>}
-            <p className="text-xs text-muted-foreground">Chat requests are limited per GitHub account.</p>
-          </EmptyContent>
+          <EmptyContent><Button variant="outline" size="sm" onClick={() => setOpen(false)}>Got it</Button></EmptyContent>
         </Empty>}
 
-        {auth?.authenticated && <>
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Signed in as <span className="font-medium text-foreground">@{auth.login}</span>{auth.role === 'admin' ? ' · admin' : ''}</span>
-            <Button variant="ghost" size="xs" onClick={logout}><LogOut data-icon="inline-start" /> Sign out</Button>
-          </div>
-          {!auth.chatAvailable && <Alert><AlertDescription>The OpenAI API key is not configured on the server yet.</AlertDescription></Alert>}
+        {status?.available && <>
           <ScrollArea className="-mx-2 min-h-0 flex-1 px-2">
             <div className="flex min-h-64 flex-col gap-3 pb-1" aria-live="polite">
               {!messages.length && <Empty className="flex-1 p-4">
                 <EmptyHeader>
                   <EmptyMedia variant="icon"><Sparkles /></EmptyMedia>
                   <EmptyTitle>What would you like to know?</EmptyTitle>
-                  <EmptyDescription>Ask about the selected Grand Prix, race results, or championship standings.</EmptyDescription>
+                  <EmptyDescription>Ask about the selected Grand Prix, a driver, the standings or how F1 works.</EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent className="flex-row flex-wrap justify-center">
                   <Button variant="outline" size="sm" disabled={!canChat} onClick={() => void sendMessage(undefined, 'Summarize the selected Grand Prix.')}>Summarize this race</Button>
@@ -180,17 +165,18 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
                 <div key={`${index}-${message.role}`} className={cn('flex max-w-[85%] flex-col gap-1.5', message.role === 'user' ? 'self-end items-end' : 'self-start items-start')}>
                   <span className="text-[10px] font-medium tracking-wider text-muted-foreground">{message.role === 'assistant' ? 'APEX' : 'YOU'}</span>
                   <p className={cn('rounded-lg px-3 py-2 text-sm whitespace-pre-wrap', message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted')}>{message.content}</p>
-                  {message.action?.type === 'open_page' && <Button variant="outline" size="xs" onClick={() => performAction(message.action)}>Open {message.action.page}</Button>}
-                  {message.action?.type === 'select_race' && <Button variant="outline" size="xs" onClick={() => performAction(message.action)}>Select {message.action.name}</Button>}
+                  {message.action && <Button variant="outline" size="xs" onClick={() => performAction(message.action)}>{actionLabel(message.action)}</Button>}
                 </div>
               ))}
               {busy && <div className="flex items-center gap-2 self-start rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground"><Spinner /> Checking the session data…</div>}
               <div ref={endRef} />
             </div>
           </ScrollArea>
+          {error && <Alert variant="destructive"><AlertDescription role="alert">{error}</AlertDescription></Alert>}
+          {status.remaining === 0 && !error && <Alert><AlertDescription>{ERRORS.visitor_limit}</AlertDescription></Alert>}
           <form onSubmit={sendMessage}>
             <InputGroup>
-              <InputGroupTextarea value={draft} onChange={event => setDraft(event.target.value.slice(0, 1500))} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }} maxLength={1500} placeholder="Ask about this race…" aria-label="Ask the race analyst" disabled={busy || !canChat} rows={2} />
+              <InputGroupTextarea value={draft} onChange={event => setDraft(event.target.value.slice(0, MAX_QUESTION))} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }} maxLength={MAX_QUESTION} placeholder="Ask about this race…" aria-label="Ask the race analyst" disabled={busy || !canChat} rows={2} />
               <InputGroupAddon align="block-end">
                 <InputGroupText className="text-xs"><MessageCircle /> Historical OpenF1 data · answers may be incomplete</InputGroupText>
                 <InputGroupButton type="submit" variant="default" size="icon-xs" className="ml-auto rounded-full" aria-label="Send question" disabled={busy || !draft.trim() || !canChat}><Send /></InputGroupButton>
@@ -198,16 +184,6 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
             </InputGroup>
           </form>
         </>}
-        </> : <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><Sparkles /></EmptyMedia>
-            <EmptyTitle>Coming soon</EmptyTitle>
-            <EmptyDescription>The Apex race analyst is on its way. Soon you'll be able to ask questions about races, results and standings right here.</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" size="sm" onClick={() => setOpen(false)}>Got it</Button>
-          </EmptyContent>
-        </Empty>}
       </DialogContent>
     </Dialog>
   </>;

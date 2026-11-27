@@ -24,19 +24,23 @@ Vite serves the app at `http://127.0.0.1:5173`. `npm run build` creates a local 
 
 OpenF1 historical-data documentation: https://openf1.org/docs/
 
-## Optional AI race analyst
+## Ask Apex (optional AI race analyst)
 
-The dashboard remains public. Only opening **Ask Apex** asks the visitor to sign in with GitHub. The chatbot calls the OpenAI API from the local Node server, so the OpenAI key is never shipped to the browser. Chat use is limited to 10 questions per GitHub account per UTC day; GitHub IDs in `GITHUB_ADMIN_IDS` receive the configured admin limit. Counts are stored in SQLite under `data/`. Production OAuth fails closed unless `GITHUB_ALLOWED_IDS` contains the invited users' numeric GitHub IDs; local development permits any GitHub account while that list is empty.
+**Ask Apex** answers questions about the selected race, drivers, standings and Formula 1 in general. No sign-in is needed. The local Node server calls Claude Haiku with the project notes in `server/knowledge.md` and a snapshot of what the dashboard is showing, so the Anthropic key never reaches the browser.
 
-### Configure local OAuth and AI
+Guardrails:
 
-1. In GitHub, create an OAuth App with homepage URL `http://127.0.0.1:5173` and callback URL `http://127.0.0.1:5173/api/auth/github/callback`.
-2. Copy `.env.example` to `.env` and add the GitHub client ID and secret, an OpenAI API key, and a random `SESSION_SECRET` of at least 32 characters. Keep `.env` private.
-3. For local testing, you can sign in with any GitHub account. Before deployment, put the numeric IDs for invited users in `GITHUB_ALLOWED_IDS`; add your own ID to `GITHUB_ADMIN_IDS` to receive the larger quota. The GitHub ID is the `id` field returned by `https://api.github.com/users/YOUR_GITHUB_USERNAME`.
-4. Run `npm run dev`. The dashboard is available at `http://127.0.0.1:5173`; OAuth and chat are served by the local Node backend.
+- Only requests from the site itself (Origin check), questions up to 300 characters, the last 4 turns of history.
+- 5 questions per visitor per day (salted hash of the IP; the raw IP is never stored) and 40 a day overall, counted in SQLite.
+- Haiku returns `on_topic`; off-topic answers are dropped by the server.
+- The Anthropic key should live in a workspace with a monthly spend limit.
+- An owner token skips the limits: open the site once with `?ask_owner=<ASK_OWNER_TOKEN>` (or `?ask_owner=off` to remove it). Owner questions aren't logged.
+- Other questions are kept for 30 days without IPs in the `ask_log` table, to see what visitors ask.
 
-Without OAuth credentials, the public dashboard still works and Ask Apex explains that sign-in is not configured. Without an OpenAI key, GitHub sign-in works but chat answers remain disabled.
+### Configure
+
+Copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY`, `IP_SALT` and `ASK_OWNER_TOKEN`. Without the key and salt, the dashboard works as usual and Ask Apex shows that it's offline.
 
 ### Deployment notes
 
-Before deploying, use HTTPS and set `APP_ORIGIN` to the final public origin, update the GitHub OAuth callback URL to `${APP_ORIGIN}/api/auth/github/callback`, set `NODE_ENV=production`, provide a persistent `SQLITE_PATH`, and keep all keys in the server environment. The current rate limits are per GitHub user plus a small in-process burst limit; run one server instance unless burst limiting is moved to shared storage.
+Before deploying, use HTTPS and set `APP_ORIGIN` to the final public origin, set `NODE_ENV=production`, provide a persistent `SQLITE_PATH`, and keep all keys in the server environment. Behind Cloudflare, visitor limits use the `CF-Connecting-IP` header. The burst limit is in-process, so run one server instance unless it moves to shared storage.
