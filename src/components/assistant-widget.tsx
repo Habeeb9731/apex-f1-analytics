@@ -216,9 +216,6 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
                 <p className="mt-1.5 text-xs text-[#15161b]/60">From the race you’re viewing and the project notes</p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                {status?.available && typeof status.remaining === 'number' && (
-                  <span className="mr-1 rounded-full border border-black/15 bg-white/80 px-2.5 py-1 text-[11px] tabular-nums text-[#15161b]/75">{status.remaining}/{status.limit} today</span>
-                )}
                 {hasChat && (
                   <button type="button" onClick={clear} title="Clear chat" aria-label="Clear chat" className="grid size-8 place-items-center rounded-full border border-black/15 bg-white/80 backdrop-blur transition hover:-rotate-45 hover:bg-white">
                     <RotateCcw className="size-3.5" aria-hidden />
