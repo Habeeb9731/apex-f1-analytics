@@ -1,27 +1,24 @@
-import { Flag, Route, Timer } from "lucide-react";
+import type { CSSProperties } from "react";
 import type { Driver } from "@/api";
-import { teamColor } from "@/api";
-import { pad2, useData } from "@/lib/f1";
-import { cn } from "@/lib/utils";
-import { ChartEmpty, DataNote, StatCard, TeamSwatch } from "@/components/dashboard";
-import { MsPitStop, MsTimer, MsTire } from "@/components/material-icons";
-import { Badge } from "@/components/ui/badge";
+import { useData } from "@/lib/f1";
+import { secs, nameOf, num, t } from "@/lib/i18n";
+import { ChartEmpty, DriverAvatar } from "@/components/dashboard";
+import { useSite } from "@/lib/site";
+import { CarArt, PageShell, lastName, titleCase } from "@/components/site";
+import { Bars, Insight, TeamMark, Ticks } from "@/components/widgets";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-const compounds: Record<string, string> = {
-  soft: "bg-red-500 text-white",
-  medium: "bg-yellow-400 text-black",
-  hard: "bg-zinc-100 text-black ring-1 ring-zinc-300 ring-inset dark:ring-0",
-  intermediate: "bg-green-500 text-black",
-  wet: "bg-sky-500 text-white",
-};
+// Pirelli's sidewall colours. Every stint also carries its letter, so colour is never the only cue.
+const compounds: Record<string, string> = { soft: "#e5322d", medium: "#eab308", hard: "#a9aeb8", intermediate: "#2f9e58", wet: "#2f7de0" };
+const tyre = (compound?: string) => ({ "--tyre": compounds[(compound ?? "").toLowerCase()] ?? "var(--muted-foreground)" }) as CSSProperties;
 
 export function StrategyView({ drivers, sessionKey }: { drivers: Driver[]; sessionKey?: number }) {
+  const { winner } = useSite();
   const q = useData<any[]>([sessionKey], "/stints", { session_key: sessionKey });
   const pit = useData<any[]>([sessionKey], "/pit", { session_key: sessionKey });
+  const resultsQ = useData<any[]>([sessionKey], "/session_result", { session_key: sessionKey });
   const stints = q.data ?? [];
   const pitRecords = pit.data ?? [];
   const numbers = [...new Set(stints.map((s) => s.driver_number))];
@@ -31,110 +28,146 @@ export function StrategyView({ drivers, sessionKey }: { drivers: Driver[]; sessi
     : null;
   const driverOf = (n: number) => drivers.find((d) => d.driver_number === n);
 
-  return (
-    <div className="space-y-6">
-      <section className="grid gap-4 sm:grid-cols-3">
-        <StatCard icon={MsTire} label="Drivers with stint data" value={pad2(numbers.length)} meta="Available in selected session" accent="var(--chart-1)" />
-        <StatCard icon={MsPitStop} label="Recorded pit stops" value={pad2(pitRecords.length)} meta="Source pit records" accent="var(--chart-4)" />
-        <StatCard
-          icon={MsTimer}
-          label="Avg pit lane time"
-          value={avgLane != null ? `${avgLane.toFixed(2)}s` : "—"}
-          meta={avgLane != null ? "Recorded lane duration" : "No pit duration data"}
-          accent="var(--chart-3)"
-        />
-      </section>
+  const order = new Map((resultsQ.data ?? []).map((r) => [r.driver_number, r.position ?? 99]));
+  numbers.sort((x, y) => (order.get(x) ?? 99) - (order.get(y) ?? 99));
+  const used = [...new Set(stints.map((s) => (s.compound || "").toLowerCase()).filter((c) => compounds[c]))];
+  // Time standing still is only published for recent seasons; older ones have pit lane time.
+  const still = pitRecords.some((p) => p.stop_duration != null);
+  const timeOf = (p: any): number | null => (still ? p.stop_duration : (p.lane_duration ?? p.pit_duration)) ?? null;
+  const timed = pitRecords.filter((p) => timeOf(p) != null).sort((x, y) => timeOf(x)! - timeOf(y)!);
+  const quickest = timed[0];
+  const best = new Map<string, any>();
+  for (const p of timed) {
+    const team = driverOf(p.driver_number)?.team_name;
+    if (team && !best.has(team)) best.set(team, p);
+  }
+  const common = [1, 2, 3, 4, 5].map((n) => [n, numbers.filter((d) => stints.filter((s) => s.driver_number === d).length === n + 1).length]).sort((x, y) => y[1] - x[1])[0];
 
+  return (
+    <PageShell
+      title={t("Tire strategy")}
+      stats={[
+        { label: t("Pit stops"), value: pitRecords.length || "—" },
+        { label: t("Average pit lane time"), value: avgLane != null ? secs(avgLane, 2) : "—" },
+        { label: t("Drivers"), value: numbers.length || "—" },
+      ]}
+      art={<CarArt driver={winner} />}
+    >
       <Card>
         <CardHeader>
-          <CardTitle>Stint strategy</CardTitle>
-          <CardDescription>Tire compounds and lap spans recorded by OpenF1</CardDescription>
-          <CardAction className="hidden gap-1.5 md:flex">
-            {Object.entries(compounds).map(([name, cls]) => (
-              <Badge key={name} className={cn("capitalize", cls)}>
-                {name === "intermediate" ? "Inter" : name}
-              </Badge>
+          <CardTitle>{t("Every stint, lap by lap")}</CardTitle>
+          <CardDescription>{t("One tick is one lap. Drivers in finishing order.")}</CardDescription>
+          <CardAction className="tyres only-wide">
+            {used.map((name) => (
+              <span key={name} className="capitalize" style={tyre(name)}>
+                <i /> {nameOf(name)}
+              </span>
             ))}
           </CardAction>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent>
           {stints.length ? (
-            <ScrollArea className="w-full">
-              <div className="min-w-[640px] space-y-1.5 pb-3">
-                {numbers.map((n) => {
-                  const d = driverOf(n);
-                  const own = stints.filter((s) => s.driver_number === n);
-                  return (
-                    <div key={n} className="grid grid-cols-[4rem_1fr_4.5rem] items-center gap-3">
-                      <span className="flex items-center gap-2 font-mono text-xs font-medium">
-                        <TeamSwatch color={teamColor(d)} />
-                        {d?.name_acronym || `#${n}`}
-                      </span>
-                      <div className="relative h-7 rounded-md bg-muted/60">
-                        {own.map((s, i) => {
-                          const start = s.lap_start ?? 1;
-                          const end = s.lap_end ?? start;
-                          const compound = (s.compound || "").toLowerCase();
-                          return (
-                            <Tooltip key={i}>
-                              <TooltipTrigger asChild>
-                                <div
-                                  className={cn(
-                                    "absolute inset-y-0.5 flex items-center justify-center overflow-hidden rounded-sm border border-background px-1 text-[10px] font-medium",
-                                    compounds[compound] ?? "bg-muted-foreground/40 text-foreground",
-                                  )}
-                                  style={{ left: `${((start - 1) / max) * 100}%`, width: `${Math.max(1, ((end - start + 1) / max) * 100)}%` }}
-                                >
-                                  <span className="truncate">{s.compound?.[0] ?? "?"}</span>
-                                </div>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                {s.compound || "Unknown"} · laps {start}–{end}
-                                {s.tyre_age_at_start != null && ` · ${s.tyre_age_at_start} laps old`}
-                              </TooltipContent>
-                            </Tooltip>
-                          );
-                        })}
-                      </div>
-                      <span className="text-right font-mono text-xs text-muted-foreground">
-                        {Math.max(...own.map((s) => s.lap_end ?? 0))} laps
-                      </span>
+            <div className="stints -mx-2">
+              {numbers.map((n) => {
+                const d = driverOf(n);
+                const own = stints.filter((s) => s.driver_number === n).sort((x, y) => (x.lap_start ?? 0) - (y.lap_start ?? 0));
+                return (
+                  <div key={n} className="stint-row">
+                    <strong>
+                      <TeamMark team={d?.team_name} drivers={drivers} />
+                      <span className="max-sm:hidden">{d ? lastName(d) : `#${n}`}</span>
+                      <span className="sm:hidden">{d?.name_acronym ?? n}</span>
+                    </strong>
+                    <div className="stint-track">
+                      {own.map((s, i) => {
+                        const start = s.lap_start ?? 1;
+                        const count = Math.max(1, (s.lap_end ?? start) - start + 1);
+                        const compound = titleCase(s.compound ? nameOf(s.compound.toLowerCase()) : t("unknown tyre"));
+                        const text = s.tyre_age_at_start
+                          ? t("{compound}, laps {from} to {to}, already {age} laps old", { compound, from: start, to: start + count - 1, age: s.tyre_age_at_start })
+                          : t("{compound}, laps {from} to {to}", { compound, from: start, to: start + count - 1 });
+                        return (
+                          <Tooltip key={i}>
+                            <TooltipTrigger asChild>
+                              <div className="stint" tabIndex={0} aria-label={`${d ? lastName(d) : n}: ${text}`} style={{ ...tyre(s.compound), width: `${(count / max) * 100}%` }}>
+                                <span aria-hidden className="ticks" style={{ "--n": count } as CSSProperties} />
+                                <b aria-hidden>{s.compound?.[0] ?? "?"}</b>
+                              </div>
+                            </TooltipTrigger>
+                            <TooltipContent>{text}</TooltipContent>
+                          </Tooltip>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-                <div className="grid grid-cols-[4rem_1fr_4.5rem] gap-3 pt-1">
-                  <span />
-                  <div className="flex justify-between font-mono text-[10px] text-muted-foreground">
-                    {[1, Math.round(max / 4), Math.round(max / 2), Math.round((max * 3) / 4), max].map((v, i) => (
-                      <span key={i}>{v}</span>
-                    ))}
+                    <span>{((n) => t(n === 1 ? "{n} lap" : "{n} laps", { n }))(Math.max(...own.map((s) => s.lap_end ?? 0)))}</span>
                   </div>
-                </div>
-              </div>
-              <ScrollBar orientation="horizontal" />
-            </ScrollArea>
+                );
+              })}
+            </div>
           ) : (
-            <ChartEmpty loading={q.isLoading} text="Tire stints are not available for this session." />
+            <ChartEmpty loading={q.isLoading} text={t("Tire stints are not available for this session.")} />
           )}
-          <DataNote>Segment lengths reflect recorded lap_start and lap_end values. Hover a stint for details. Missing compounds are left unlabeled.</DataNote>
         </CardContent>
       </Card>
 
-      <Card className="pb-0">
+      <div className="board board-3">
+        <Insight
+          title={
+            quickest
+              ? t(still ? "{team} made the fastest stop: {time} seconds." : "{team} had the quickest pit lane visit: {time} seconds.", {
+                  team: driverOf(quickest.driver_number)?.team_name ?? t("The quickest crew"),
+                  time: num(timeOf(quickest)!, 1),
+                })
+              : t("No timed pit stops in this session.")
+          }
+          team={driverOf(quickest?.driver_number)?.team_name}
+          to="/race"
+          action={t("Race result")}
+        >
+          {quickest && t("{name} came in on lap {lap}. ", { name: lastName(driverOf(quickest.driver_number)), lap: quickest.lap_number })}
+          {stints.length > 0 &&
+            common[1] > 0 &&
+            (common[0] === 1
+              ? t("{done} of {total} drivers stopped once.", { done: common[1], total: numbers.length })
+              : common[0] === 2
+                ? t("{done} of {total} drivers stopped twice.", { done: common[1], total: numbers.length })
+                : t("{done} of {total} drivers stopped {n} times.", { done: common[1], total: numbers.length, n: common[0] }))}
+        </Insight>
+        <Card className="wide">
+          <CardHeader>
+            <CardTitle>{t("Best stop by team")}</CardTitle>
+            <CardDescription>{still ? t("Seconds standing still, quickest first") : t("Seconds in the pit lane, quickest first")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {best.size ? (
+              <Bars
+                label={t("Best stop by team")}
+                format={(v) => secs(v, 1)}
+                bars={[...best].map(([team, p], i) => ({ key: team, name: team, value: timeOf(p)!, highlight: i === 0, label: <TeamMark team={team} drivers={drivers} /> }))}
+              />
+            ) : (
+              <ChartEmpty loading={pit.isLoading} text={t("Pit stop records are not available.")} />
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
         <CardHeader>
-          <CardTitle>Pit stop records</CardTitle>
-          <CardDescription>Durations describe pit lane transit where provided by source</CardDescription>
+          <CardTitle>{t("All pit stops")}</CardTitle>
+          <CardDescription>{t("In the order they happened")}</CardDescription>
         </CardHeader>
         <CardContent className="px-0">
           {pitRecords.length ? (
+            <div className="scroll-table">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="pl-(--card-spacing)">Driver</TableHead>
-                  <TableHead className="text-right">Lap</TableHead>
-                  <TableHead className="text-right">Stop</TableHead>
-                  <TableHead className="text-right">Pit lane</TableHead>
-                  <TableHead className="pr-(--card-spacing) text-right">Stationary</TableHead>
+                  <TableHead>{t("Lap")}</TableHead>
+                  <TableHead>{t("Driver")}</TableHead>
+                  <TableHead className="hidden md:table-cell">{t("Team")}</TableHead>
+                  <TableHead className="text-right">{t("Pit lane")}</TableHead>
+                  {still && <TableHead className="text-right">{t("Standing still")}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -143,26 +176,39 @@ export function StrategyView({ drivers, sessionKey }: { drivers: Driver[]; sessi
                   const lane = p.lane_duration ?? p.pit_duration;
                   return (
                     <TableRow key={i}>
-                      <TableCell className="pl-(--card-spacing)">
-                        <span className="flex items-center gap-2 font-medium">
-                          <TeamSwatch color={teamColor(d)} />
-                          {d?.full_name || `#${p.driver_number}`}
+                      <TableCell className="tabular-nums text-muted-foreground">{p.lap_number ?? "—"}</TableCell>
+                      <TableCell>
+                        <span className="flex items-center gap-3 font-medium">
+                          <DriverAvatar driver={d} className="size-10" />
+                          {d ? titleCase(d.full_name) : `#${p.driver_number}`}
                         </span>
                       </TableCell>
-                      <TableCell className="text-right font-mono">{p.lap_number ?? "—"}</TableCell>
-                      <TableCell className="text-right font-mono">{i + 1}</TableCell>
-                      <TableCell className="text-right font-mono">{lane != null ? `${lane}s` : "—"}</TableCell>
-                      <TableCell className="pr-(--card-spacing) text-right font-mono">{p.stop_duration != null ? `${p.stop_duration}s` : "—"}</TableCell>
+                      <TableCell className="hidden text-muted-foreground md:table-cell">
+                        <span className="flex items-center gap-3">
+                          <TeamMark team={d?.team_name} drivers={drivers} />
+                          {d?.team_name}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{lane != null ? secs(lane, 1) : "—"}</TableCell>
+                      {still && (
+                        <TableCell className="text-right font-semibold tabular-nums">
+                          <span className="flex items-center justify-end gap-4">
+                            <Ticks value={p.stop_duration ?? 0} max={Math.max(...timed.map((x) => timeOf(x)!))} className="only-wide" />
+                            <span className="w-10">{p.stop_duration != null ? secs(p.stop_duration, 1) : "—"}</span>
+                          </span>
+                        </TableCell>
+                      )}
                     </TableRow>
                   );
                 })}
               </TableBody>
             </Table>
+            </div>
           ) : (
-            <ChartEmpty loading={pit.isLoading} text="Pit stop records are not available." className="mx-(--card-spacing) w-auto mb-(--card-spacing)" />
+            <ChartEmpty loading={pit.isLoading} text={t("Pit stop records are not available.")} className="mx-(--card-spacing) w-auto" />
           )}
         </CardContent>
       </Card>
-    </div>
+    </PageShell>
   );
 }

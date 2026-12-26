@@ -1,0 +1,43 @@
+/* Picture cards: words on the left, artwork filling the right. In narrow cards the artwork sits below. */
+.credit {
+  --deep: oklch(from var(--team) 0.3 min(c, 0.13) h);
+  --mid: oklch(from var(--team) 0.42 min(c, 0.17) h);
+  --lit: oklch(from var(--team) 0.52 min(c, 0.19) h);
+  container: credit / inline-size; position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; border-radius: 1.6rem; color: #fff;
+  background: radial-gradient(80% 110% at 85% 80%, var(--lit), transparent 80%), linear-gradient(150deg, var(--deep), var(--mid) 85%);
+}
+.credit-copy { display: flex; flex-direction: column; flex: 1; gap: 0.75rem; padding: 1.5rem; }
+.credit h2 { font-size: 1.55rem; line-height: 1.12; font-weight: 400; letter-spacing: -0.03em; text-wrap: balance; }
+.credit p { font-size: 0.9375rem; line-height: 1.45; opacity: 0.94; text-wrap: pretty; overflow-wrap: break-word; }
+.credit-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; padding-top: 0.75rem; }
+.credit :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+.credit-art { position: relative; z-index: -1; height: 12rem; pointer-events: none; }
+.credit-art img { max-width: none; }
+.credit-track { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 1.5rem 1.5rem; fill: none; stroke: #fff; stroke-linejoin: round; overflow: visible; }
+.credit-track path { stroke-width: 6; }
+.credit-track path:first-child { stroke-width: 26; opacity: 0.14; }
+.credit-logos { display: grid; grid-template-columns: repeat(3, 1fr); place-items: center; gap: 1rem 1.5rem; height: 100%; padding: 0 1.5rem 1.5rem; }
+.credit-logos .logo { width: 100%; height: 2.25rem; object-fit: contain; opacity: 0.85; }
+.credit-people img { position: absolute; top: 0; left: 50%; height: 24rem; width: auto; translate: -85% 0; filter: drop-shadow(0 0.5rem 1rem rgb(0 0 0 / 0.3)); }
+.credit-people img + img { translate: -15% 0.75rem; }
+.credit-traces { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #fff; }
+.credit-traces path { stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.credit-traces path:nth-child(2) { opacity: 0.45; }
+.credit-traces path:nth-child(3) { opacity: 0.2; }
+.credit-car { position: absolute; left: 6%; bottom: 1rem; width: 108%; filter: drop-shadow(0 0.75rem 1rem rgb(0 0 0 / 0.35)); }
+
+
+/* Side by side once the card itself is wide enough, whatever the window. */
+@container credit (min-width: 560px) {
+  .credit-copy { width: 54%; min-height: 19rem; }
+  .credit-art { position: absolute; inset: 0 0 0 56%; height: auto; }
+  .credit-logos { align-content: center; gap: 2rem 1.5rem; padding: 1.5rem 1.5rem 1.5rem 0; }
+  .credit-people img { top: 1.5rem; height: 32rem; }
+  .credit-people img + img { translate: -15% 1rem; }
+  .credit-traces { top: 22%; height: 60%; mask-image: linear-gradient(90deg, transparent, #000 30%); }
+  .credit-car { left: 0; bottom: 14%; width: 128%; }
+  .credit:first-child .credit-copy { width: min(46%, 36rem); }
+  .credit-track { padding: 1.5rem; }
+}
+@media (min-width: 1024px) { .credit:first-child { grid-column: 1 / -1; } }

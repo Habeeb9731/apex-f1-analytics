@@ -1,12 +1,10 @@
-import type { CSSProperties } from "react";
-import { Star } from "lucide-react";
+import { Search, Star } from "lucide-react";
 import type { Driver } from "@/api";
-import { teamColor } from "@/api";
-import { useHeadshot } from "@/lib/f1";
 import { cn } from "@/lib/utils";
+import { num, t } from "@/lib/i18n";
 import { ChartEmpty, DataNote } from "@/components/dashboard";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { DriverTile, PageShell, Podium } from "@/components/site";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Toggle } from "@/components/ui/toggle";
 
 export function DriversView({
@@ -16,6 +14,7 @@ export function DriversView({
   fav,
   onToggleFav,
   search,
+  onSearch,
 }: {
   drivers: Driver[];
   results: any[];
@@ -23,6 +22,7 @@ export function DriversView({
   fav: number[];
   onToggleFav: (n: number) => void;
   search: string;
+  onSearch: (search: string) => void;
 }) {
   const filtered = drivers
     .filter((d) => `${d.full_name} ${d.team_name} ${d.name_acronym}`.toLowerCase().includes(search.toLowerCase()))
@@ -30,75 +30,58 @@ export function DriversView({
   const resultOf = (n: number) => results.find((r) => r.driver_number === n);
 
   return (
-    <div className="space-y-6">
+    <PageShell
+      title={t("Drivers")}
+      context="session"
+      art={<Podium drivers={[...results].sort((a, b) => (a.position ?? 99) - (b.position ?? 99)).slice(0, 3).map((r) => drivers.find((d) => d.driver_number === r.driver_number))} />}
+      controls={
+        <InputGroup className="h-8 w-52">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput value={search} onChange={(e) => onSearch(e.target.value)} placeholder={t("Name or team")} aria-label={t("Find a driver")} />
+        </InputGroup>
+      }
+    >
       {search && (
-        <p className="text-sm text-muted-foreground">
-          {filtered.length} driver{filtered.length === 1 ? "" : "s"} matching “{search}”
+        <p className="text-sm text-muted-foreground" role="status">
+          {filtered.length === 1 ? t("{n} driver matching “{search}”", { n: filtered.length, search }) : t("{n} drivers matching “{search}”", { n: filtered.length, search })}
         </p>
       )}
       {filtered.length ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((d) => {
             const r = resultOf(d.driver_number);
             const isFav = fav.includes(d.driver_number);
             return (
-              <Card key={d.driver_number} className="relative gap-0 pt-0" style={{ "--team": teamColor(d) } as CSSProperties}>
-                <div className="relative h-44 overflow-hidden bg-gradient-to-b from-(--team)/35 to-transparent">
-                  <span aria-hidden className="absolute right-2 -bottom-6 pr-[0.08em] text-[7rem] leading-none font-medium tracking-[-0.08em] text-foreground/5">
-                    {d.driver_number}
-                  </span>
-                  <DriverPhoto driver={d} year={year} />
-                </div>
-                <CardHeader className="pt-4">
-                  <CardDescription className="truncate">{d.team_name}</CardDescription>
-                  <CardTitle className="text-xl font-medium tracking-tight">
-                    {d.name_acronym} <span className="text-sm font-normal text-muted-foreground">#{d.driver_number}</span>
-                  </CardTitle>
-                  <CardAction>
-                    <Toggle
-                      size="sm"
-                      pressed={isFav}
-                      onPressedChange={() => onToggleFav(d.driver_number)}
-                      aria-label={isFav ? "Remove from favorites" : "Add to favorites"}
-                    >
-                      <Star className={cn(isFav && "fill-primary text-primary")} />
-                    </Toggle>
-                  </CardAction>
-                </CardHeader>
-                <CardContent className="pb-4">
-                  <p className="truncate text-sm font-medium">{d.full_name}</p>
-                </CardContent>
-                <CardFooter className="mt-auto grid grid-cols-3 gap-2 text-center">
+              <DriverTile
+                key={d.driver_number}
+                driver={d}
+                action={
+                  <Toggle size="sm" pressed={isFav} onPressedChange={() => onToggleFav(d.driver_number)} aria-label={isFav ? t("Remove {name} from favorites", { name: d.full_name }) : t("Add {name} to favorites", { name: d.full_name })}>
+                    <Star className={cn(isFav && "fill-current")} />
+                  </Toggle>
+                }
+              >
+                <dl>
                   {[
-                    ["Finish", r?.position ?? "—"],
-                    ["Points", r?.points ?? "—"],
-                    ["Status", r?.dsq ? "DSQ" : r?.dns ? "DNS" : r?.dnf ? "DNF" : r ? "OK" : "—"],
+                    [t("Finish"), r?.dsq ? "DSQ" : r?.dns ? "DNS" : r?.dnf ? "DNF" : r?.position ? `P${r.position}` : "—"],
+                    [t("Points"), r?.points == null ? "—" : num(r.points)],
                   ].map(([k, v]) => (
-                    <div key={k as string} className="space-y-0.5">
-                      <p className="text-xs text-muted-foreground">{k}</p>
-                      <p className="font-mono text-sm font-medium">{v}</p>
+                    <div key={k}>
+                      <dt>{k}</dt>
+                      <dd>{v}</dd>
                     </div>
                   ))}
-                </CardFooter>
-                {isFav && (
-                  <Badge className="absolute top-3 left-3">
-                    <Star className="fill-current" /> Favorite
-                  </Badge>
-                )}
-              </Card>
+                </dl>
+              </DriverTile>
             );
           })}
         </div>
       ) : (
-        <ChartEmpty loading={!drivers.length} text="No drivers match the search." />
+        <ChartEmpty loading={!drivers.length} text={t("No drivers match the search.")} />
       )}
-      <DataNote>Profile stats come from the selected session classification, not a driver's career history. Year: {year}.</DataNote>
-    </div>
+      <DataNote>{t("Profile stats come from the selected session classification, not a driver's career history. Year: {year}.", { year })}</DataNote>
+    </PageShell>
   );
-}
-
-function DriverPhoto({ driver, year }: { driver: Driver; year: number }) {
-  const { src, onError } = useHeadshot(driver, year);
-  if (!src) return null;
-  return <img key={src} src={src} alt={driver.full_name} onError={onError} className="absolute inset-x-0 bottom-0 mx-auto h-40 object-contain" />;
 }

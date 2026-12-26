@@ -1,0 +1,20 @@
+.wipe { position: fixed; inset: 0; z-index: 60; overflow: clip; pointer-events: none; color: #fff; }
+.wipe > div { position: absolute; inset: 0 -22vw; --skew: skewX(calc(var(--dir) * -9deg)); }
+.wipe-trail { background: oklch(from var(--team) 0.66 min(c, 0.17) h); }
+.wipe-panel { background: radial-gradient(60% 90% at 60% 75%, oklch(from var(--team) 0.5 min(c, 0.19) h), transparent), linear-gradient(120deg, oklch(from var(--team) 0.28 min(c, 0.13) h), oklch(from var(--team) 0.4 min(c, 0.16) h)); }
+.wipe p { position: absolute; inset: 0; display: grid; place-items: center; font-size: clamp(2.2rem, 6vw, 6rem); letter-spacing: -0.04em; text-align: center; }
+.wipe img { position: absolute; bottom: 12vh; left: 50%; width: max(46vw, 22rem); max-width: none; margin-left: calc(max(46vw, 22rem) / -2); filter: drop-shadow(0 1rem 0.9rem rgb(0 0 0 / 0.35)); }
+
+.wipe-cover > div { animation: wipe-cover 0.52s cubic-bezier(0.6, 0, 0.2, 1) both; }
+.wipe-cover .wipe-panel { animation-delay: 0.08s; }
+.wipe-cover p { animation: wipe-name-in 0.4s 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.wipe-cover img { animation: wipe-car 0.62s cubic-bezier(0.45, 0.1, 0.5, 1) both; }
+.wipe-reveal > div { animation: wipe-reveal 0.6s 0.08s cubic-bezier(0.7, 0, 0.2, 1) both; }
+.wipe-reveal .wipe-panel { animation-delay: 0s; }
+.wipe-reveal p { animation: wipe-name-out 0.35s ease-in both; }
+
+@keyframes wipe-cover { from { transform: translateX(calc(var(--dir) * 112%)) var(--skew); } to { transform: translateX(0) var(--skew); } }
+@keyframes wipe-reveal { from { transform: translateX(0) var(--skew); } to { transform: translateX(calc(var(--dir) * -112%)) var(--skew); } }
+@keyframes wipe-car { from { transform: translateX(calc(var(--dir) * 105vw)); } to { transform: translateX(calc(var(--dir) * -105vw)); } }
+@keyframes wipe-name-in { from { opacity: 0; transform: translateX(calc(var(--dir) * 7vw)); } }
+@keyframes wipe-name-out { to { opacity: 0; transform: translateX(calc(var(--dir) * -12vw)); } }

@@ -1,0 +1,71 @@
+.menu {
+  --deep: oklch(from var(--team) 0.3 min(c, 0.13) h);
+  --lit: oklch(from var(--team) 0.42 min(c, 0.16) h);
+  position: fixed; inset: 0; z-index: 50; overflow: hidden auto; color: #fff; outline: 0;
+  background: radial-gradient(60% 70% at 88% 78%, var(--lit), transparent), linear-gradient(150deg, #0b0c0f 45%, oklch(from var(--team) 0.2 min(c, 0.07) h));
+  animation: menu-in 0.75s cubic-bezier(0.76, 0, 0.18, 1);
+}
+.menu[data-state="closed"] { animation: menu-out 0.6s cubic-bezier(0.76, 0, 0.18, 1) forwards; }
+.menu[data-state="closed"][data-instant] { animation: none; }
+.menu-inner { animation: menu-inner-in 0.75s cubic-bezier(0.76, 0, 0.18, 1); }
+.menu[data-state="closed"] .menu-inner { animation: menu-inner-out 0.6s cubic-bezier(0.76, 0, 0.18, 1) forwards; }
+/* The page drifts down behind the curtain and rides back up with it. */
+.page-frame { transition: translate 0.6s cubic-bezier(0.76, 0, 0.18, 1); }
+.page-frame[data-menu] { translate: 0 9rem; transition-duration: 0.75s; }
+@keyframes menu-in { from { clip-path: inset(0 0 100% 0 round 0 0 4rem 4rem); } to { clip-path: inset(0 0 0 0 round 0); } }
+@keyframes menu-out { from { clip-path: inset(0 0 0 0 round 0); } to { clip-path: inset(0 0 100% 0 round 0 0 4rem 4rem); } }
+@keyframes menu-inner-in { from { translate: 0 -9rem; } }
+@keyframes menu-inner-out { 45% { opacity: 0; } to { opacity: 0; translate: 0 -9rem; } }
+.menu :focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 6px; }
+.menu h2 { font-size: 0.875rem; color: rgb(255 255 255 / 0.72); }
+
+.menu-inner { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 2rem; min-height: 100%; max-width: 1928px; margin-inline: auto; padding: 1.25rem; }
+.menu-top { display: flex; align-items: center; justify-content: space-between; }
+.menu-top a svg { height: 1.5rem; width: auto; }
+.menu-close, .menu-race { display: flex; align-items: center; gap: 0.75rem; padding: 0.35rem 0.35rem 0.35rem 1.1rem; border-radius: 999px; font-weight: 400; cursor: pointer; transition: background 0.15s; }
+.menu-close { background: rgb(255 255 255 / 0.12); }
+.menu-close:hover { background: rgb(255 255 255 / 0.2); }
+.menu-close:focus-visible, .menu-race:focus-visible, .menu-season button:focus-visible { border-radius: 999px; }
+:is(.menu-close, .menu-race) span { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: #fff; color: #0b0c0f; }
+:is(.menu-close, .menu-race) svg { width: 1.05rem; height: 1.05rem; }
+
+.menu nav a { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 0.55rem; border-bottom: 1px solid rgb(255 255 255 / 0.13); font-size: 1.6rem; line-height: 1.2; font-weight: 400; letter-spacing: -0.03em; color: rgb(255 255 255 / 0.62); transition: color 0.2s; }
+.menu nav a:is(:hover, :focus-visible, [aria-current]) { color: #fff; }
+.menu nav svg { flex: none; width: 1.5rem; height: 1.5rem; opacity: 0; translate: -0.5rem 0.5rem; transition: opacity 0.2s, translate 0.2s; }
+.menu nav a:is(:hover, :focus-visible, [aria-current]) svg { opacity: 1; translate: 0; }
+
+.menu ol { display: grid; gap: 1rem; margin-top: 1.1rem; }
+.menu li { display: flex; align-items: center; gap: 1rem; }
+.menu li div { flex: 1; min-width: 0; }
+.menu li strong { display: block; font-size: 1.05rem; font-weight: 400; letter-spacing: -0.01em; }
+.menu li div span { font-size: 0.875rem; color: rgb(255 255 255 / 0.72); font-variant-numeric: tabular-nums; }
+.menu .menu-face { width: 3.75rem; height: 3.75rem; border-radius: 0.9rem; background: rgb(255 255 255 / 0.12); }
+.menu .menu-face::after { display: none; }
+.menu .menu-face img { border-radius: 0; }
+.menu .logo { width: 2.75rem; height: 1.75rem; }
+.menu-car { display: none; }
+
+.menu footer { display: grid; gap: 1.5rem; margin-top: auto; padding-top: 1.5rem; }
+.menu-season > div { display: flex; gap: 0.25rem; margin-top: 0.6rem; margin-left: -0.9rem; }
+.menu-season button { padding: 0.45rem 0.9rem; border-radius: 999px; font-weight: 400; font-variant-numeric: tabular-nums; cursor: pointer; }
+.menu-season button:hover { background: rgb(255 255 255 / 0.12); }
+.menu-season button[aria-pressed="true"] { background: rgb(255 255 255 / 0.18); }
+.menu-rounds .ticks { --tick: #fff; --grid: rgb(255 255 255 / 0.24); margin-top: 0.95rem; }
+.menu-race { justify-self: start; background: #fff; color: #0b0c0f; }
+.menu-race:hover { background: rgb(255 255 255 / 0.86); }
+.menu-race span { background: #0b0c0f; color: #fff; }
+
+@media (min-width: 1024px) {
+  .menu-inner { display: grid; grid-template-columns: minmax(0, 2.05fr) minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: clamp(1.5rem, 5vh, 3.5rem) clamp(3rem, 7vw, 7rem); padding: 2rem 2.75rem; }
+  .menu-top, .menu footer { grid-column: 1 / -1; }
+  .menu nav { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: column; grid-template-rows: repeat(5, auto); align-content: start; column-gap: 3rem; }
+  .menu nav a { padding-block: clamp(0.6rem, 2vh, 1.4rem); font-size: clamp(1.7rem, 2.45vw, 2.5rem); white-space: nowrap; }
+  .menu footer { display: flex; align-items: flex-end; gap: 4rem; padding-top: 1.75rem; border-top: 1px solid rgb(255 255 255 / 0.13); }
+  .menu-race { margin-left: auto; }
+}
+@media (min-width: 1024px) and (min-height: 760px) {
+  .menu-car { display: block; position: absolute; z-index: -1; right: -1rem; bottom: 8rem; width: min(46%, 72vh); filter: drop-shadow(0 1rem 0.9rem rgb(0 0 0 / 0.4)); animation: menu-car 0.8s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .menu-car-side { right: 2.75rem; bottom: 10rem; width: 34%; }
+}
+@keyframes menu-car { from { opacity: 0; translate: 6rem 0; } }
+@media (prefers-reduced-motion: reduce) { .menu, .menu-inner, .menu-car { animation: none !important; } .page-frame { translate: none !important; } }

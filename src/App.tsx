@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import { Activity, CalendarDays, ChevronRight, CloudSun, Flag, LayoutDashboard, Map as MapIcon, Route, Search, Star, Trophy, Users } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Activity, CalendarDays, ChevronRight, CloudSun, Flag, LayoutDashboard, Map as MapIcon, Route, Star, Trophy, Users, Warehouse } from "lucide-react";
 import type { Driver, Meeting, Session } from "./api";
+import { teamColor } from "./api";
 import { byPosition, fmtDate, isPast, slugify, useData, useNow } from "@/lib/f1";
-import { AppSidebar, type NavItem } from "@/components/app-sidebar";
 import { AssistantWidget } from "@/components/assistant-widget";
+import { PageWipe, usePageWipe } from "@/components/page-wipe";
 import { SelectField } from "@/components/dashboard";
-import { ThemeToggle } from "@/components/theme";
+import { teamStyle } from "@/components/site";
+import { SiteMenu, type NavItem } from "@/components/site-menu";
+import { lang, nameOf, shortRace, t, useLang } from "@/lib/i18n";
+import { SiteContext } from "@/lib/site";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Separator } from "@/components/ui/separator";
-import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
+import { HomeHero } from "@/views/home-hero";
 import { OverviewView } from "@/views/overview";
 import { RaceView } from "@/views/race";
 import { CompareView } from "@/views/compare";
@@ -22,6 +23,8 @@ import { StrategyView } from "@/views/strategy";
 import { StandingsView } from "@/views/standings";
 import { DriversView } from "@/views/drivers";
 import { CircuitView } from "@/views/circuit";
+import { GarageView } from "@/views/garage";
+import { CreditsView } from "@/views/credits";
 import { WeatherView } from "@/views/weather";
 
 const nav = [
@@ -32,15 +35,19 @@ const nav = [
   { name: "Tire strategy", icon: Route, path: "/strategy" },
   { name: "Championships", icon: Trophy, path: "/standings" },
   { name: "Driver profiles", icon: Star, path: "/drivers" },
+  { name: "Garage", icon: Warehouse, path: "/garage" },
   { name: "Circuit analysis", icon: MapIcon, path: "/circuit" },
   { name: "Weather & conditions", icon: CloudSun, path: "/weather" },
 ] as const satisfies readonly NavItem[];
+// Linked from the footer, not the menu.
+const pages = [...nav, { name: "Credits & disclaimer", path: "/credits" }] as const;
 const seasons = [2026, 2025, 2024, 2023];
 
 export default function App() {
+  useLang();
   const location = useLocation();
   const navigate = useNavigate();
-  const activeNav = nav.find((n) => n.path === location.pathname) ?? nav[0];
+  const activeNav = pages.find((n) => n.path === location.pathname) ?? pages[0];
   const [year, setYear] = useState(Number(new URLSearchParams(location.search).get("year") || 2026));
   const [meetingKey, setMeetingKey] = useState<number>();
   const [sessionKey, setSessionKey] = useState<number | undefined>(Number(new URLSearchParams(location.search).get("session")) || undefined);
@@ -135,6 +142,8 @@ export default function App() {
     return [...agg.values()].sort((a, b) => a.lap - b.lap);
   }, [laps]);
 
+  const raceSessions = (racesQ.data ?? []).filter((s) => s.session_name === "Race");
+
   const [fav, setFav] = useState<number[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("apex-favs") || "[]");
@@ -158,161 +167,149 @@ export default function App() {
   };
   const loading = meetingsQ.isLoading || sessionsQ.isLoading;
   const err = meetingsQ.error || sessionsQ.error;
-  const page = activeNav.path;
+  const [page, wipe] = usePageWipe(activeNav.path);
+  const home = page === "/";
+  const changeYear = (y: number) => {
+    setYear(y);
+    setMeetingKey(undefined);
+    setSessionKey(undefined);
+  };
+  // Pages carry their own navigation, so the full menu stays hidden until the menu button opens it.
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [page]);
+  const standingsOrder = champ.map((r) => standingsDrivers.find((d) => d.driver_number === r.driver_number)).filter((d): d is Driver => !!d);
+
+  const grandPrixSelect = (
+    <SelectField
+      label={t("Grand Prix")}
+      value={mkey == null ? "" : String(mkey)}
+      onValueChange={(v) => selectMeeting(Number(v))}
+      options={grandPrixMeetings.map((m) => {
+        const status = raceStatus(m);
+        return {
+          value: String(m.meeting_key),
+          label: (
+            <span className={status === "upcoming" ? "flex w-full items-center gap-3 text-muted-foreground/60" : "flex w-full items-center gap-3"}>
+              {lang() === "de" ? shortRace(m.meeting_name) : m.meeting_name}
+              {status === "live" && (
+                <span data-meta className="ml-auto flex items-center gap-1 text-xs text-primary">
+                  <span className="size-1.5 animate-pulse rounded-full bg-primary" /> {t("Live")}
+                </span>
+              )}
+              {status === "upcoming" && (
+                <span data-meta className="ml-auto text-xs tabular-nums">
+                  {fmtDate(m.date_start, { day: "2-digit", month: "short" })}
+                </span>
+              )}
+            </span>
+          ),
+        };
+      })}
+      triggerClassName="[&_[data-meta]]:hidden"
+      className="w-44 sm:w-56"
+    />
+  );
+
+  const sessionSelect = (
+    <SelectField
+      label={t("Session")}
+      value={selectedSession?.session_key == null ? "" : String(selectedSession.session_key)}
+      onValueChange={(v) => {
+        const s = sessions.find((x) => x.session_key === Number(v));
+        if (s) selectSession(s);
+      }}
+      options={sessions.map((s) => ({ value: String(s.session_key), label: nameOf(s.session_name) }))}
+      className="w-44"
+    />
+  );
+
+  const status = (
+    <>
+      {err && (
+        <Alert variant="destructive">
+          <AlertTitle>{t("Race data unavailable")}</AlertTitle>
+          <AlertDescription>{String((err as Error).message)}</AlertDescription>
+        </Alert>
+      )}
+      {loading && (
+        <Alert>
+          <Spinner />
+          <AlertTitle>{t("Loading historical meetings from OpenF1…")}</AlertTitle>
+        </Alert>
+      )}
+      {!loading && !err && !selectedSession && (
+        <Alert>
+          <AlertTitle>{t("This session is not available")}</AlertTitle>
+          <AlertDescription>{t("Select another session or Grand Prix.")}</AlertDescription>
+        </Alert>
+      )}
+    </>
+  );
 
   return (
-    <SidebarProvider>
-      <AppSidebar
+    <SiteContext.Provider value={{ year, years: seasons, onYearChange: changeYear, meeting: currentMeeting, winner: raceWinner, grandPrixSelect, sessionSelect, status, openMenu: () => setMenuOpen(true) }}>
+      <SiteMenu
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
         nav={nav}
         activePath={page}
-        year={year}
-        years={seasons}
-        onYearChange={(y) => {
-          setYear(y);
-          setMeetingKey(undefined);
-          setSessionKey(undefined);
-        }}
+        instant={!!wipe}
         completed={completed.length}
         total={grandPrixMeetings.length}
-        meeting={currentMeeting}
+        leaders={standingsOrder.slice(0, 3).map((driver) => ({ driver, points: champ.find((r) => r.driver_number === driver.driver_number)?.points_current }))}
       />
-      <SidebarInset>
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur">
-          <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
-          <Breadcrumb className="hidden md:block">
-            <BreadcrumbList>
-              <BreadcrumbItem>{year}</BreadcrumbItem>
-              <BreadcrumbSeparator />
-              <BreadcrumbItem className="max-w-48 truncate">{currentMeeting?.meeting_name ?? "Season"}</BreadcrumbItem>
-              <BreadcrumbSeparator />
-              <BreadcrumbItem>
-                <BreadcrumbPage>{activeNav.name}</BreadcrumbPage>
-              </BreadcrumbItem>
-            </BreadcrumbList>
-          </Breadcrumb>
-          <div className="ml-auto flex items-center gap-2">
-            <SelectField
-              label="Grand Prix"
-              hideLabel
-              value={mkey == null ? "" : String(mkey)}
-              onValueChange={(v) => selectMeeting(Number(v))}
-              options={grandPrixMeetings.map((m) => {
-                const status = raceStatus(m);
-                return {
-                  value: String(m.meeting_key),
-                  label: (
-                    <span className={status === "upcoming" ? "flex w-full items-center gap-3 text-muted-foreground/60" : "flex w-full items-center gap-3"}>
-                      {m.meeting_name}
-                      {status === "live" && (
-                        <span data-meta className="ml-auto flex items-center gap-1 text-xs text-primary">
-                          <span className="size-1.5 animate-pulse rounded-full bg-primary" /> Live
-                        </span>
-                      )}
-                      {status === "upcoming" && (
-                        <span data-meta className="ml-auto text-xs tabular-nums">
-                          {fmtDate(m.date_start, { day: "2-digit", month: "short" })}
-                        </span>
-                      )}
-                    </span>
-                  ),
-                };
-              })}
-              triggerClassName="[&_[data-meta]]:hidden"
-              className="w-44 sm:w-56"
-            />
-            <InputGroup className="hidden w-56 sm:flex">
-              <InputGroupAddon>
-                <Search />
-              </InputGroupAddon>
-              <InputGroupInput
-                aria-label="Search drivers"
-                placeholder="Search drivers…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") navigate("/drivers");
-                }}
-              />
-            </InputGroup>
-            <ThemeToggle />
-          </div>
-        </header>
-
-        <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 p-4 md:p-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-medium tracking-tight md:text-3xl">{page === "/" ? "Season overview" : activeNav.name}</h1>
-              <p className="text-sm text-muted-foreground">
-                {currentMeeting?.meeting_name || "Formula 1 season overview"} · {year} season
-              </p>
-            </div>
-            <div className="flex items-end gap-2">
-              <SelectField
-                label="Session"
-                value={selectedSession?.session_key == null ? "" : String(selectedSession.session_key)}
-                onValueChange={(v) => {
-                  const s = sessions.find((x) => x.session_key === Number(v));
-                  if (s) selectSession(s);
-                }}
-                options={sessions.map((s) => ({ value: String(s.session_key), label: s.session_name }))}
-                className="w-44"
-              />
-              {page !== "/race" && (
-                <Button variant="outline" onClick={() => navigate("/race")}>
-                  <CalendarDays data-icon="inline-start" /> Race weekend <ChevronRight data-icon="inline-end" />
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {err && (
-            <Alert variant="destructive">
-              <AlertTitle>Race data unavailable</AlertTitle>
-              <AlertDescription>{String((err as Error).message)}</AlertDescription>
-            </Alert>
-          )}
-          {loading && (
-            <Alert>
-              <Spinner />
-              <AlertTitle>Loading historical meetings from OpenF1…</AlertTitle>
-            </Alert>
-          )}
-          {!loading && !err && !selectedSession && (
-            <Alert>
-              <AlertTitle>No {sessionType.toLowerCase()} session available</AlertTitle>
-              <AlertDescription>Select another session or Grand Prix.</AlertDescription>
-            </Alert>
-          )}
-
-          {page === "/" && (
-            <OverviewView
-              year={year}
-              meeting={currentMeeting}
-              grandPrixMeetings={grandPrixMeetings}
-              completedCount={completed.length}
-              completedKeys={completedKeys}
-              scheduledCount={meetings.length}
-              raceSession={raceSession}
-              raceWinner={raceWinner}
-              raceWinnerPoints={raceWinnerResult?.points}
-              raceComplete={isPast(raceSession?.date_end || raceSession?.date_start)}
-              raceLoading={raceResultsQ.isLoading || raceDriversQ.isLoading}
-              nextMeeting={nextMeeting}
+      <PageWipe phase={wipe} driver={raceWinner} year={year} name={t(activeNav.name)} />
+      <div className="page-frame flex min-h-svh w-full flex-col" data-menu={menuOpen || undefined}>
+        {home && (
+          <div className="themed" style={teamStyle(teamColor(raceWinner))}>
+            <HomeHero
+              drivers={standingsOrder.length ? standingsOrder : drivers}
               champ={champ}
-              champLoading={champQ.isLoading}
-              constructors={constructors}
-              standingsDrivers={standingsDrivers}
-              recentMeeting={recentMeeting}
-              recentResults={recentResultQ.data ?? []}
-              recentResultsLoading={recentResultQ.isLoading}
-              recentResultsError={recentResultQ.error}
-              recentDrivers={recentDriversQ.data ?? []}
-              byLap={byLap}
-              lapsLoading={lapsQ.isLoading}
-              onSelectMeeting={selectMeeting}
+              winnerNumber={raceWinner?.driver_number}
+              raceSessions={raceSessions}
+              loading={loading || champQ.isLoading || driversQ.isLoading}
             />
-          )}
+            <main id="season" className="page-body">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="text-3xl font-bold tracking-tight">{t("Season overview")}</h2>
+                  <p className="text-muted-foreground">
+                    {[currentMeeting && nameOf(currentMeeting.meeting_name), t("{year} season", { year })].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-end gap-2">
+                  {grandPrixSelect}
+                  {sessionSelect}
+                  <Button variant="outline" onClick={() => navigate("/race")}>
+                    <CalendarDays data-icon="inline-start" /> {t("Race weekend")} <ChevronRight data-icon="inline-end" />
+                  </Button>
+                </div>
+              </div>
+              {status}
+              <OverviewView
+                year={year}
+                meeting={currentMeeting}
+                grandPrixMeetings={grandPrixMeetings}
+                completedCount={completed.length}
+                completedKeys={completedKeys}
+                nextMeeting={nextMeeting}
+                champ={champ}
+                champLoading={champQ.isLoading}
+                constructors={constructors}
+                standingsDrivers={standingsDrivers}
+                recentMeeting={recentMeeting}
+                recentResults={recentResultQ.data ?? []}
+                recentResultsLoading={recentResultQ.isLoading}
+                recentResultsError={recentResultQ.error}
+                recentDrivers={recentDriversQ.data ?? []}
+                byLap={byLap}
+                raceSessions={raceSessions}
+                lapsLoading={lapsQ.isLoading}
+                onSelectMeeting={selectMeeting}
+              />
+            </main>
+          </div>
+        )}
           {page === "/race" && (
             <RaceView meeting={currentMeeting} sessions={sessions} session={selectedSession} onSession={selectSession} results={topResults} drivers={drivers} />
           )}
@@ -320,17 +317,22 @@ export default function App() {
           {page === "/telemetry" && <TelemetryView drivers={drivers} sessionKey={skey} />}
           {page === "/strategy" && <StrategyView drivers={drivers} sessionKey={skey} />}
           {page === "/standings" && <StandingsView drivers={standingsDrivers} champ={champ} teams={constructors} year={year} />}
-          {page === "/drivers" && <DriversView drivers={drivers} results={results} year={year} fav={fav} onToggleFav={toggleFav} search={search} />}
-          {page === "/circuit" && <CircuitView drivers={drivers} sessionKey={skey} />}
+          {page === "/drivers" && <DriversView drivers={drivers} results={results} year={year} fav={fav} onToggleFav={toggleFav} search={search} onSearch={setSearch} />}
+          {page === "/circuit" && <CircuitView drivers={drivers} sessionKey={skey} laps={laps} />}
           {page === "/weather" && <WeatherView sessionKey={skey} />}
-        </main>
+        {page === "/garage" && <GarageView constructors={constructors} champ={champ} drivers={standingsDrivers} laps={laps} />}
+
+        {page === "/credits" && <CreditsView />}
 
         <footer className="mt-auto flex flex-wrap justify-between gap-2 border-t py-4 pr-36 pl-4 text-xs text-muted-foreground md:pl-6">
-          <span className="font-medium tracking-wide">APEX / F1 ANALYTICS</span>
-          <span>Historical data provided by OpenF1</span>
-          <span>{year} season archive</span>
+          <span className="font-medium tracking-wide">APEX / {t("F1 ANALYTICS")}</span>
+          <span>{t("Historical data provided by OpenF1")}</span>
+          <Link to="/credits" className="underline underline-offset-4">
+            {t("Credits & disclaimer")}
+          </Link>
+          <span>{t("{year} season archive", { year })}</span>
         </footer>
-      </SidebarInset>
+      </div>
 
       <AssistantWidget
         context={{
@@ -356,6 +358,6 @@ export default function App() {
         }}
         onSelectRace={selectMeeting}
       />
-    </SidebarProvider>
+    </SiteContext.Provider>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api";
 import type { Driver } from "@/api";
+import { locale } from "@/lib/i18n";
 
 export function useData<T>(key: unknown[], path: string, params: Record<string, any> = {}) {
   return useQuery({
@@ -19,17 +20,28 @@ export const slugify = (name: string) =>
     .replace(/^-|-$/g, "");
 
 export const fmtDate = (iso: string, opts: Intl.DateTimeFormatOptions = { day: "2-digit", month: "short", year: "numeric" }) =>
-  new Date(iso).toLocaleDateString("en-GB", opts);
+  new Date(iso).toLocaleDateString(locale(), opts);
+
+export const fmtTime = (iso: string, opts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" }) => new Date(iso).toLocaleTimeString(locale(), opts);
+
+// F1's image code: three letters of each name. A few drivers have no headshot link to read it from.
+export function driverCode(driver: Driver) {
+  const known = driver.headshot_url?.match(/\/([a-z]{6}\d{2})\.png/)?.[1];
+  if (known) return known;
+  const letters = (s: string) => s.normalize("NFD").toLowerCase().replace(/[^a-z]/g, "").slice(0, 3);
+  const [first, ...rest] = driver.full_name.split(" ");
+  return rest.length ? `${letters(first)}${letters(rest.join(""))}01` : undefined;
+}
 
 // Candidate photo URLs for a driver, best first.
 // 1. OpenF1's link at a sharper size ("1col" is only 93px). The "d_driver_fallback_image" segment is dropped so a
 //    missing photo 404s instead of silently returning F1's grey silhouette (which happens for some rookies).
 // 2. F1's newer image CDN, face-cropped to a head-and-shoulders square. Team folders are the lowercased team name.
 export function headshotSources(driver: Driver | undefined, year: number, size: "2col" | "4col" = "4col") {
-  const url = driver?.headshot_url;
-  if (!url) return [];
-  const sources = [url.replace("/d_driver_fallback_image.png", "").replace(/\.transform\/[^/]+\/image\.png$/, `.transform/${size}/image.png`)];
-  const code = url.match(/\/([a-z]{6}\d{2})\.png/)?.[1];
+  if (!driver) return [];
+  const url = driver.headshot_url;
+  const sources = !url ? [] : [url.replace("/d_driver_fallback_image.png", "").replace(/\.transform\/[^/]+\/image\.png$/, `.transform/${size}/image.png`)];
+  const code = driverCode(driver);
   const team = driver.team_name?.toLowerCase().replace(/[^a-z0-9]/g, "");
   const px = size === "2col" ? 206 : 432;
   if (code && team)
@@ -37,9 +49,8 @@ export function headshotSources(driver: Driver | undefined, year: number, size: 
   return sources;
 }
 
-// Walks headshotSources on load errors; src is undefined once every candidate has failed.
-export function useHeadshot(driver: Driver | undefined, year = new Date().getFullYear(), size: "2col" | "4col" = "4col") {
-  const sources = headshotSources(driver, year, size);
+// Walks a list of image URLs on load errors; src is undefined once every candidate has failed.
+export function useSources(sources: string[]) {
   const key = sources.join("|");
   const [index, setIndex] = useState(0);
   useEffect(() => setIndex(0), [key]);

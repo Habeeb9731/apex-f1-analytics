@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/inter-tight";
+@import "@fontsource-variable/dm-sans";
 @import "@fontsource/michroma";
 
 @custom-variant dark (&:is(.dark *));
@@ -43,6 +43,13 @@
 
 .dark { color-scheme: dark; --background: oklch(0.145 0 0); --foreground: oklch(0.985 0 0); --card: oklch(0.205 0 0); --card-foreground: oklch(0.985 0 0); --popover: oklch(0.205 0 0); --popover-foreground: oklch(0.985 0 0); --primary: oklch(0.922 0 0); --primary-foreground: oklch(0.205 0 0); --secondary: oklch(0.269 0 0); --secondary-foreground: oklch(0.985 0 0); --muted: oklch(0.269 0 0); --muted-foreground: oklch(0.708 0 0); --accent: oklch(0.269 0 0); --accent-foreground: oklch(0.985 0 0); --destructive: oklch(0.704 0.191 22.216); --border: oklch(1 0 0 / 10%); --input: oklch(1 0 0 / 15%); --ring: oklch(0.556 0 0); --chart-1: oklch(0.87 0 0); --chart-2: oklch(0.556 0 0); --chart-3: oklch(0.439 0 0); --chart-4: oklch(0.371 0 0); --chart-5: oklch(0.269 0 0); --sidebar: oklch(0.205 0 0); --sidebar-foreground: oklch(0.985 0 0); --sidebar-primary: oklch(0.488 0.243 264.376); --sidebar-primary-foreground: oklch(0.985 0 0); --sidebar-accent: oklch(0.269 0 0); --sidebar-accent-foreground: oklch(0.985 0 0); --sidebar-border: oklch(1 0 0 / 10%); --sidebar-ring: oklch(0.556 0 0); }
 
+/* Regular carries most of the text; medium is the only emphasis. */
+@theme {
+  --font-weight-medium: 400;
+  --font-weight-semibold: 500;
+  --font-weight-bold: 500;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -80,8 +87,8 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --font-heading: var(--font-sans);
-  --font-sans: 'Inter Tight Variable', sans-serif;
-  --font-display: 'Michroma', 'Inter Tight Variable', sans-serif;
+  --font-sans: 'DM Sans Variable', sans-serif;
+  --font-display: 'Michroma', 'DM Sans Variable', sans-serif;
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
@@ -96,6 +103,9 @@
   }
   html {
     @apply font-sans;
+  }
+  b, strong {
+    font-weight: 500;
   }
 }
 .dark {
@@ -132,59 +142,27 @@
   --sidebar-ring: oklch(0.62 0.22 28);
 }
 
-/* Apex mascot (components/apex-driver.tsx), animated like depower's robot. */
-.apex-driver {
-  filter: drop-shadow(0 10px 14px rgb(225 6 0 / 0.25)) drop-shadow(0 2px 3px rgb(28 29 34 / 0.25));
-  animation: ad-float 3.4s ease-in-out infinite;
-}
-.apex-driver .ad-head {
+/* Apex mascot (components/apex-car.tsx). It rolls and leans, but never bounces. */
+.apex-car { filter: drop-shadow(0 3px 5px rgb(20 21 27 / 0.28)); }
+.apex-car .ac-body {
   transform-box: view-box;
-  transform-origin: 60px 88px;
-  transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
+  transform-origin: 100px 112px;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: ac-idle 3.6s ease-in-out infinite;
 }
-.apex-driver .ad-eyes {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 0.09s ease;
-}
-.apex-driver .ad-eyes.is-blinking {
-  transform: scaleY(0.12);
-}
-.ad-launcher:hover .apex-driver {
-  animation-play-state: paused;
-  transform: translateY(-3px) scale(1.04);
-  transition: transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
-}
-@keyframes ad-float {
-  50% { transform: translateY(-4px); }
-}
-/* Entrance: hops up from below and lands with a little squash, then pumps its fist. */
-.ad-launcher.is-entering {
-  animation: ad-enter 0.9s cubic-bezier(0.25, 1, 0.35, 1) both;
-  transform-origin: 50% 100%;
-}
-@keyframes ad-enter {
-  0% { transform: translateY(120%) scale(0.6, 0.6); opacity: 0; }
-  45% { transform: translateY(-14%) scale(0.92, 1.1); opacity: 1; }
-  68% { transform: translateY(0) scale(1.1, 0.88); }
-  84% { transform: translateY(-3%) scale(0.97, 1.03); }
-  100% { transform: none; }
-}
-.apex-driver .ad-arm {
-  transform-box: view-box;
-  transform-origin: 81px 98px;
-}
-.apex-driver.is-pumping .ad-arm,
-.ad-launcher:hover .apex-driver .ad-arm {
-  animation: ad-pump 1.3s ease-in-out;
-}
-@keyframes ad-pump {
-  0%, 100% { transform: rotate(0deg); }
-  18% { transform: rotate(14deg) translateY(4px); }
-  36% { transform: rotate(-10deg) translateY(-3px); }
-  54% { transform: rotate(14deg) translateY(4px); }
-  72% { transform: rotate(-10deg) translateY(-3px); }
-}
+.apex-car .ac-lids { transform: translateY(0); transition: transform 0.1s ease; }
+.apex-car .ac-lids.is-blinking { transform: translateY(20px); }
+.apex-car .ac-wheel { animation: ac-spin 1.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.apex-car.is-revving .ac-wheel, .ad-launcher:hover .ac-wheel { animation: ac-rev 1.4s cubic-bezier(0.45, 0, 0.3, 1); }
+.ad-launcher .apex-car { transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+.ad-launcher:hover .apex-car { transform: translateX(-5px); }
+/* Entrance: drives in from the right and rolls to a stop. */
+.ad-launcher.is-entering { animation: ac-enter 1.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes ac-enter { from { transform: translateX(180%); } }
+@keyframes ac-idle { 50% { translate: 0 -0.8px; } }
+@keyframes ac-spin { from { transform: rotate(900deg); } to { transform: rotate(0deg); } }
+@keyframes ac-rev { from { transform: rotate(0deg); } to { transform: rotate(-720deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .apex-driver, .ad-launcher.is-entering, .apex-driver .ad-arm { animation: none !important; }
+  .ad-launcher.is-entering, .apex-car .ac-body, .apex-car .ac-wheel { animation: none !important; }
+  .ad-launcher:hover .apex-car { transform: none; }
 }

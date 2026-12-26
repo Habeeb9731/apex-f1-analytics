@@ -1,7 +1,9 @@
 import type { ComponentType, ReactNode } from "react";
 import { Activity, Info } from "lucide-react";
-import { useHeadshot } from "@/lib/f1";
+import { useFace } from "@/lib/grid-2026";
+import { useSite } from "@/lib/site";
 import { cn } from "@/lib/utils";
+import { titleCase } from "@/components/site";
 import type { Driver } from "@/api";
 import { teamColor } from "@/api";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -10,6 +12,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/u
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/lib/i18n";
 
 export type Option = { value: string; label: ReactNode };
 
@@ -59,7 +62,7 @@ export function driverOptions(drivers: Driver[]): Option[] {
     label: (
       <span className="flex items-center gap-2">
         <TeamSwatch color={teamColor(d)} />
-        {d.name_acronym} · {d.full_name}
+        {d.name_acronym} · {titleCase(d.full_name)}
       </span>
     ),
   }));
@@ -70,7 +73,9 @@ export function TeamSwatch({ color, className }: { color: string; className?: st
 }
 
 export function DriverAvatar({ driver, year, className }: { driver?: Driver; year?: number; className?: string }) {
-  const { src, onError } = useHeadshot(driver, year, "2col");
+  const site = useSite();
+  const season = year ?? site.year;
+  const { src, onError } = useFace(driver, season);
   return (
     <Avatar className={cn("bg-muted", className)}>
       {src && <AvatarImage key={src} src={src} alt="" className="object-cover object-top" onLoadingStatusChange={(s) => s === "error" && onError()} />}
@@ -84,24 +89,21 @@ export function StatCard({
   label,
   value,
   meta,
-  accent = "var(--chart-1)",
 }: {
   icon: ComponentType<{ className?: string }>;
   label: string;
   value: ReactNode;
   meta?: ReactNode;
-  accent?: string;
 }) {
   return (
     <Card size="sm" className="relative">
-      <span aria-hidden className="absolute inset-y-0 left-0 w-0.5" style={{ background: accent }} />
       <CardContent className="flex items-start gap-3">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted" style={{ color: accent }}>
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
           <Icon className="size-5" />
         </div>
         <div className="min-w-0 space-y-0.5">
           <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          <p className="truncate text-lg font-medium tracking-tight tabular-nums" title={typeof value === "string" ? value : undefined}>
+          <p className="truncate text-xl font-bold tracking-tight tabular-nums" title={typeof value === "string" ? value : undefined}>
             {value}
           </p>
           {meta && <p className="truncate text-xs text-muted-foreground">{meta}</p>}
@@ -116,7 +118,7 @@ export function ChartEmpty({ loading, text, className }: { loading: boolean; tex
     <Empty className={cn("min-h-40 border border-dashed p-6", className)}>
       <EmptyHeader>
         <EmptyMedia variant="icon">{loading ? <Spinner /> : <Activity />}</EmptyMedia>
-        <EmptyDescription>{loading ? "Loading session data…" : text}</EmptyDescription>
+        <EmptyDescription>{loading ? t("Loading session data…") : text}</EmptyDescription>
       </EmptyHeader>
     </Empty>
   );
@@ -135,8 +137,8 @@ export function SectionTitle({ eyebrow, title, action }: { eyebrow?: string; tit
   return (
     <div className="flex items-end justify-between gap-4">
       <div className="space-y-1">
-        {eyebrow && <p className="text-xs font-medium tracking-wider text-primary uppercase">{eyebrow}</p>}
-        <h2 className="text-lg font-medium tracking-tight">{title}</h2>
+        {eyebrow && <p className="text-sm text-muted-foreground">{eyebrow}</p>}
+        <h2 className="text-2xl font-bold tracking-tight">{title}</h2>
       </div>
       {action}
     </div>

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUp, RotateCcw, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { ApexDriver } from '@/components/apex-driver';
+import { nameOf, t, type Text } from '@/lib/i18n';
+import { ApexCar } from '@/components/apex-car';
 
 type AskStatus = { available: boolean; owner?: boolean; limit?: number; remaining?: number | null };
 type ChatAction = { type: 'open_page'; page: string } | { type: 'select_race'; meeting_key: number; name: string };
@@ -10,8 +11,8 @@ type Message = { role: 'user' | 'bot'; text: string; action?: ChatAction; note?:
 type Turn = { role: 'user' | 'assistant'; content: string };
 
 const MAX_QUESTION = 300;
-const SUGGESTIONS = ['Summarize this race', 'Explain the standings', 'How does DRS work?'];
-const SUGGESTION_QUESTIONS: Record<string, string> = {
+const SUGGESTIONS: Text[] = ['Summarize this race', 'Explain the standings', 'How does DRS work?'];
+const SUGGESTION_QUESTIONS: Record<string, Text> = {
   'Summarize this race': 'Summarize the selected Grand Prix.',
   'Explain the standings': 'What stands out in the current championship standings?',
   'How does DRS work?': 'How does DRS work in Formula 1?',
@@ -23,8 +24,8 @@ const TEXT = {
   burst: 'Please wait a minute before asking again.',
   error: 'Something went wrong on my side. Please try again in a moment.',
   offline: 'Ask Apex is offline right now. The dashboard works as usual.',
-};
-const PAGE_LABELS: Record<string, string> = { overview: 'Overview', race: 'Race', compare: 'Compare', telemetry: 'Telemetry', strategy: 'Strategy', standings: 'Standings', drivers: 'Drivers', circuit: 'Circuit', weather: 'Weather' };
+} satisfies Record<string, Text>;
+const PAGE_LABELS: Record<string, Text> = { overview: 'Overview', race: 'Race', compare: 'Compare', telemetry: 'Telemetry', strategy: 'Strategy', standings: 'Standings', drivers: 'Drivers', circuit: 'Circuit', weather: 'Weather' };
 const pagePaths: Record<string, string> = { overview: '/', race: '/race', compare: '/compare', telemetry: '/telemetry', strategy: '/strategy', standings: '/standings', drivers: '/drivers', circuit: '/circuit', weather: '/weather' };
 
 // Habeeb's own browser skips the limits: open the site once with ?ask_owner=<token> (or =off to remove it).
@@ -52,7 +53,7 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
   const [shown, setShown] = useState(false);
   const [open, setOpen] = useState(false);
   const [greet, setGreet] = useState(false);
-  const [pumping, setPumping] = useState(false);
+  const [revving, setRevving] = useState(false);
   const [status, setStatus] = useState<AskStatus | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
@@ -72,9 +73,9 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
     try { greeted = sessionStorage.getItem('ask-greeted') === '1'; } catch { /* storage blocked */ }
     const a = setTimeout(() => setShown(true), 2000);
     const b = greeted ? undefined : setTimeout(() => setGreet(true), 2500);
-    // Pump the fist once it has landed, at the same moment as the greeting.
-    const c = setTimeout(() => setPumping(true), 2700);
-    const d = setTimeout(() => setPumping(false), 4100);
+    // Rev the wheels once it has parked, at the same moment as the greeting.
+    const c = setTimeout(() => setRevving(true), 2700);
+    const d = setTimeout(() => setRevving(false), 4100);
     return () => {
       [a, c, d].forEach(clearTimeout);
       if (b) clearTimeout(b);
@@ -102,7 +103,7 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
         setStatus(next);
         if (next.available && next.remaining === 0) {
           setLocked(true);
-          setMessages(m => (m.length ? m : [{ role: 'bot', note: true, text: TEXT.limit }]));
+          setMessages(m => (m.length ? m : [{ role: 'bot', note: true, text: t(TEXT.limit) }]));
         }
       })
       .catch(() => { if (!cancelled) setStatus({ available: false }); });
@@ -156,12 +157,12 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 429 && data.error === 'burst_limit') {
-        setMessages(m => [...m, { role: 'bot', note: true, text: TEXT.burst }]);
+        setMessages(m => [...m, { role: 'bot', note: true, text: t(TEXT.burst) }]);
         return;
       }
       if (response.status === 429) {
         setLocked(true);
-        setMessages(m => [...m, { role: 'bot', note: true, text: TEXT.limit }]);
+        setMessages(m => [...m, { role: 'bot', note: true, text: t(TEXT.limit) }]);
         return;
       }
       if (!response.ok) throw new Error(String(response.status));
@@ -169,17 +170,17 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
         setMessages(m => [...m, { role: 'bot', text: data.answer, action: data.action }]);
         history.current = [...history.current, { role: 'user' as const, content: question }, { role: 'assistant' as const, content: data.answer }].slice(-8);
       } else {
-        setMessages(m => [...m, { role: 'bot', note: true, text: TEXT.offTopic }]);
+        setMessages(m => [...m, { role: 'bot', note: true, text: t(TEXT.offTopic) }]);
       }
       if (typeof data.remaining === 'number') {
         setStatus(s => (s ? { ...s, remaining: data.remaining } : s));
         if (data.remaining === 0) {
           setLocked(true);
-          setMessages(m => [...m, { role: 'bot', note: true, text: TEXT.limit }]);
+          setMessages(m => [...m, { role: 'bot', note: true, text: t(TEXT.limit) }]);
         }
       }
     } catch {
-      setMessages(m => [...m, { role: 'bot', note: true, text: TEXT.error }]);
+      setMessages(m => [...m, { role: 'bot', note: true, text: t(TEXT.error) }]);
     } finally {
       setBusy(false);
       if (finePointer()) setTimeout(() => field.current?.focus(), 30);
@@ -189,7 +190,7 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
   const clear = () => {
     if (busy) return;
     history.current = [];
-    setMessages(locked ? [{ role: 'bot', note: true, text: TEXT.limit }] : []);
+    setMessages(locked ? [{ role: 'bot', note: true, text: t(TEXT.limit) }] : []);
   };
 
   const submit = (e: FormEvent) => {
@@ -205,23 +206,23 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
       {open && (
         <div
           role="dialog"
-          aria-label="Ask Apex"
+          aria-label={t("Ask Apex")}
           className="pointer-events-auto relative isolate flex max-h-[min(640px,calc(100dvh-8.5rem))] w-[min(390px,calc(100vw-2rem))] origin-bottom-right animate-in fade-in zoom-in-95 slide-in-from-bottom-2 flex-col overflow-hidden rounded-[1.75rem] border border-black/10 bg-[#f2f0eb] text-[#15161b] shadow-2xl duration-300"
         >
           <PanelBackdrop />
           <div className="shrink-0 px-5 pt-5 pb-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="font-display text-base tracking-wide">ASK APEX</p>
-                <p className="mt-1.5 text-xs text-[#15161b]/60">From the race you’re viewing and the project notes</p>
+                <p className="font-display text-base tracking-wide">{t("ASK APEX")}</p>
+                <p className="mt-1.5 text-xs text-[#15161b]/60">{t("From the race you’re viewing and the project notes")}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {hasChat && (
-                  <button type="button" onClick={clear} title="Clear chat" aria-label="Clear chat" className="grid size-8 place-items-center rounded-full border border-black/15 bg-white/80 backdrop-blur transition hover:-rotate-45 hover:bg-white">
+                  <button type="button" onClick={clear} title={t("Clear chat")} aria-label={t("Clear chat")} className="grid size-8 place-items-center rounded-full border border-black/15 bg-white/80 backdrop-blur transition hover:-rotate-45 hover:bg-white">
                     <RotateCcw className="size-3.5" aria-hidden />
                   </button>
                 )}
-                <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="grid size-8 place-items-center rounded-full border border-black/15 bg-white/80 backdrop-blur transition hover:rotate-90 hover:bg-white">
+                <button type="button" onClick={() => setOpen(false)} aria-label={t("Close")} className="grid size-8 place-items-center rounded-full border border-black/15 bg-white/80 backdrop-blur transition hover:rotate-90 hover:bg-white">
                   <X className="size-4" aria-hidden />
                 </button>
               </div>
@@ -229,15 +230,15 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
           </div>
 
           <div ref={log} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-4 py-4" aria-live="polite">
-            {offline && <p className="rounded-2xl border border-black/10 bg-white/90 px-3.5 py-2.5 text-sm text-[#15161b]/80">{TEXT.offline}</p>}
+            {offline && <p className="rounded-2xl border border-black/10 bg-white/90 px-3.5 py-2.5 text-sm text-[#15161b]/80">{t(TEXT.offline)}</p>}
             {!offline && !hasChat && (
               <div className="py-2">
-                <p className="text-2xl font-medium tracking-tight">What would you like to know?</p>
-                <p className="mt-1 text-sm text-[#15161b]/65">Results, drivers, standings, strategy, or how F1 works.</p>
+                <p className="text-2xl font-medium tracking-tight">{t("What would you like to know?")}</p>
+                <p className="mt-1 text-sm text-[#15161b]/65">{t("Results, drivers, standings, strategy, or how F1 works.")}</p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {SUGGESTIONS.map(s => (
-                    <button key={s} type="button" disabled={busy || !status?.available} onClick={() => void ask(SUGGESTION_QUESTIONS[s])} className="rounded-full border border-black/15 bg-white/85 px-3.5 py-2 text-sm text-[#15161b] shadow-sm backdrop-blur-md transition-colors hover:border-[#e10600]/60 hover:bg-white disabled:opacity-50">
-                      {s}
+                    <button key={s} type="button" disabled={busy || !status?.available} onClick={() => void ask(t(SUGGESTION_QUESTIONS[s]))} className="rounded-full border border-black/15 bg-white/85 px-3.5 py-2 text-sm text-[#15161b] shadow-sm backdrop-blur-md transition-colors hover:border-[#e10600]/60 hover:bg-white disabled:opacity-50">
+                      {t(s)}
                     </button>
                   ))}
                 </div>
@@ -250,13 +251,13 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
                     <p className={cn('rounded-2xl rounded-bl-md border border-black/10 bg-white/92 px-3.5 py-2.5 text-sm leading-relaxed text-[#15161b] shadow-sm backdrop-blur-md', m.note && 'text-[#15161b]/70')}>{m.text}</p>
                     {m.action && (
                       <button type="button" onClick={() => performAction(m.action!)} className="rounded-full border border-[#e10600]/40 bg-white/90 px-3 py-1.5 text-xs font-medium text-[#b30500] shadow-sm backdrop-blur-md transition-colors hover:bg-[#e10600] hover:text-white">
-                        {m.action.type === 'select_race' ? `Show ${m.action.name}` : `Open ${PAGE_LABELS[m.action.page] ?? m.action.page}`} →
+                        {m.action.type === 'select_race' ? t('Show {race}', { race: nameOf(m.action.name) }) : t('Open {page}', { page: PAGE_LABELS[m.action.page] ? t(PAGE_LABELS[m.action.page]) : m.action.page })} →
                       </button>
                     )}
                   </div>
             ))}
             {busy && (
-              <div className="flex w-fit gap-1 rounded-2xl rounded-bl-md border border-black/10 bg-white/92 px-3.5 py-3 shadow-sm backdrop-blur-md" aria-label="Thinking">
+              <div className="flex w-fit gap-1 rounded-2xl rounded-bl-md border border-black/10 bg-white/92 px-3.5 py-3 shadow-sm backdrop-blur-md" aria-label={t("Thinking")}>
                 {[0, 1, 2].map(d => <span key={d} className="size-1.5 animate-bounce rounded-full bg-[#15161b]/50" style={{ animationDelay: `${d * 120}ms` }} />)}
               </div>
             )}
@@ -269,11 +270,11 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
               onChange={e => setInput(e.target.value)}
               maxLength={MAX_QUESTION}
               disabled={locked || offline}
-              aria-label="Ask a question"
-              placeholder={locked || offline ? '' : 'Ask about this race…'}
+              aria-label={t("Ask a question")}
+              placeholder={locked || offline ? '' : t('Ask about this race…')}
               className="h-11 min-w-0 flex-1 rounded-full border border-black/15 bg-white px-4 text-sm text-[#15161b] outline-none transition placeholder:text-[#15161b]/45 focus:border-[#e10600]/60 disabled:opacity-50"
             />
-            <button type="submit" disabled={busy || locked || offline || !input.trim()} aria-label="Send question" className="grid size-11 shrink-0 place-items-center rounded-full bg-[#e10600] text-white transition hover:bg-[#ff2a1f] disabled:opacity-40">
+            <button type="submit" disabled={busy || locked || offline || !input.trim()} aria-label={t("Send question")} className="grid size-11 shrink-0 place-items-center rounded-full bg-[#e10600] text-white transition hover:bg-[#ff2a1f] disabled:opacity-40">
               <ArrowUp className="size-4.5" aria-hidden />
             </button>
           </form>
@@ -282,8 +283,8 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
 
       {greet && !open && (
         <div className="pointer-events-auto flex max-w-64 animate-in fade-in slide-in-from-bottom-1 items-start gap-1 rounded-2xl rounded-br-md border bg-card py-3 pr-2 pl-4 text-sm text-card-foreground shadow-lg duration-300">
-          <button type="button" onClick={toggle} className="text-left">{TEXT.greeting}</button>
-          <button type="button" onClick={dismissGreeting} aria-label="Dismiss" className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-secondary">
+          <button type="button" onClick={toggle} className="text-left">{t(TEXT.greeting)}</button>
+          <button type="button" onClick={dismissGreeting} aria-label={t("Dismiss")} className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-secondary">
             <X className="size-3.5" aria-hidden />
           </button>
         </div>
@@ -293,11 +294,11 @@ export function AssistantWidget({ context, onSelectRace }: { context: Record<str
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        aria-label="Ask Apex"
+        aria-label={t("Ask Apex")}
         className={cn('ad-launcher pointer-events-auto relative -mb-1 rounded-3xl outline-none focus-visible:ring-3 focus-visible:ring-ring/40', shown && 'is-entering')}
       >
-        <ApexDriver pumping={pumping} className="h-[90px] w-[72px] max-md:h-[74px] max-md:w-[59px]" />
-        <span aria-hidden className="absolute inset-x-3 -bottom-0.5 -z-10 h-2.5 rounded-[50%] bg-[#e10600]/25 blur-[3px]" />
+        <ApexCar revving={revving} className="h-[77px] w-[115px] max-md:h-[59px] max-md:w-[88px]" />
+        <span aria-hidden className="absolute inset-x-2 bottom-0 -z-10 h-3 rounded-[50%] bg-black/35 blur-[4px]" />
       </button>
     </div>
   );

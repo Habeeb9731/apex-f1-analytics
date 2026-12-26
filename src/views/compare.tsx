@@ -1,14 +1,14 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState } from "react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import type { Driver, Session } from "@/api";
 import { fmtLap, teamColor, timeMs } from "@/api";
 import { useData } from "@/lib/f1";
-import { ChartEmpty, DriverAvatar, SelectField, driverOptions, tooltipCursor } from "@/components/dashboard";
-import { Badge } from "@/components/ui/badge";
+import { ChartEmpty, SelectField, driverOptions, tooltipCursor } from "@/components/dashboard";
+import { PageShell, Person, lastName } from "@/components/site";
+import { DotMatrix, Insight, Versus, endDot, pairInk, type VersusRow } from "@/components/widgets";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
-import { Separator } from "@/components/ui/separator";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { num, t } from "@/lib/i18n";
 
 export function CompareView({ drivers, sessionKey, laps }: { drivers: Driver[]; sessionKey?: number; laps: any[] }) {
   const [a, setA] = useState<number>();
@@ -16,22 +16,42 @@ export function CompareView({ drivers, sessionKey, laps }: { drivers: Driver[]; 
   const da = drivers.find((d) => d.driver_number === a) ?? drivers[0];
   const db = drivers.find((d) => d.driver_number === b) ?? drivers[1];
 
-  const lapsOf = (d?: Driver) =>
-    laps
-      .filter((l) => l.driver_number === d?.driver_number && l.lap_duration)
-      .map((l) => timeMs(l.lap_duration)!)
-      .filter((x) => x > 0);
-  const la = lapsOf(da);
-  const lb = lapsOf(db);
-  const data = Array.from({ length: Math.max(la.length, lb.length) }, (_, i) => ({
+  const lapsOf = (d?: Driver) => new Map(laps.filter((l) => l.driver_number === d?.driver_number && l.lap_duration).map((l) => [l.lap_number as number, timeMs(l.lap_duration)!]));
+  const mapA = lapsOf(da);
+  const mapB = lapsOf(db);
+  const la = [...mapA.values()];
+  const lb = [...mapB.values()];
+  const data = Array.from({ length: Math.max(0, ...mapA.keys(), ...mapB.keys()) }, (_, i) => ({
     lap: i + 1,
-    A: la[i] ? la[i] / 1000 : null,
-    B: lb[i] ? lb[i] / 1000 : null,
+    A: mapA.has(i + 1) ? mapA.get(i + 1)! / 1000 : null,
+    B: mapB.has(i + 1) ? mapB.get(i + 1)! / 1000 : null,
   }));
+  const [inkA, inkB] = pairInk(teamColor(da), teamColor(db));
+  const nameA = lastName(da);
+  const nameB = lastName(db);
   const config = {
-    A: { label: da?.name_acronym ?? "Driver A", color: teamColor(da) },
-    B: { label: db?.name_acronym ?? "Driver B", color: teamColor(db) },
+    A: { label: nameA, color: inkA },
+    B: { label: nameB, color: inkB },
   } satisfies ChartConfig;
+  // Laps both drivers set a time on. Height steps with the size of the gap, up for A and down for B.
+  const shared = data.flatMap((l) => (l.A != null && l.B != null ? [{ lap: l.lap, gap: l.B - l.A }] : []));
+  const wonA = shared.filter((l) => l.gap > 0).length;
+  const wonB = shared.filter((l) => l.gap < 0).length;
+  const [ahead, behind, won] = wonA >= wonB ? [nameA, nameB, wonA] : [nameB, nameA, wonB];
+  // One full sentence per case: the German needs its own plural forms.
+  const lapsLine =
+    wonA === 1
+      ? wonB === 1
+        ? t("{a} was quicker on 1 lap and {b} on 1 lap.", { a: nameA, b: nameB })
+        : t("{a} was quicker on 1 lap and {b} on {y} laps.", { a: nameA, b: nameB, y: wonB })
+      : wonB === 1
+        ? t("{a} was quicker on {x} laps and {b} on 1 lap.", { a: nameA, x: wonA, b: nameB })
+        : t("{a} was quicker on {x} laps and {b} on {y} laps.", { a: nameA, x: wonA, b: nameB, y: wonB });
+  const headline = shared.length
+    ? shared.length === 1
+      ? t("{ahead} was quicker on {won} of 1 lap.", { ahead, won })
+      : t("{ahead} was quicker on {won} of {n} laps.", { ahead, won, n: shared.length })
+    : t("{a} against {b}", { a: nameA, b: nameB });
 
   const topSpeed = (d?: Driver) => {
     const v = laps.filter((l) => l.driver_number === d?.driver_number && l.st_speed != null).map((l) => l.st_speed);
@@ -57,177 +77,144 @@ export function CompareView({ drivers, sessionKey, laps }: { drivers: Driver[]; 
   const bestA = la.length ? Math.min(...la) : null;
   const bestB = lb.length ? Math.min(...lb) : null;
 
-  const metrics: [string, ReactNode, ReactNode][] = [
-    ["Fastest lap", fmtLap(bestA), fmtLap(bestB)],
-    ["Recorded laps", la.length, lb.length],
-    ["Best speed trap", topSpeed(da) != null ? `${topSpeed(da)} km/h` : "—", topSpeed(db) != null ? `${topSpeed(db)} km/h` : "—"],
-    ["Pit stops", pitA.length || "—", pitB.length || "—"],
-    ["Total pit lane time", pitA.length ? `${laneTime(pitA).toFixed(1)}s` : "—", pitB.length ? `${laneTime(pitB).toFixed(1)}s` : "—"],
-    ["Starting position", gridOf(da)?.position ?? "—", gridOf(db)?.position ?? "—"],
-    ["Finishing position", resultOf(da)?.position ?? "—", resultOf(db)?.position ?? "—"],
+  const seconds = (v: number) => t("{v}s", { v: num(v, 3) });
+  const bestMargin = bestA != null && bestB != null && bestA !== bestB ? { name: bestA < bestB ? nameA : nameB, gap: num(Math.abs(bestA - bestB) / 1000, 3) } : null;
+  const pace: VersusRow[] = [
+    { label: t("Fastest lap"), a: bestA, b: bestB, format: fmtLap, lower: true, gap: (v) => seconds(v / 1000) },
+    ...[1, 2, 3].map((n) => ({
+      label: t("Best sector {n}", { n }),
+      a: bestSector(da, `duration_sector_${n}`),
+      b: bestSector(db, `duration_sector_${n}`),
+      format: seconds,
+      lower: true,
+      gap: seconds,
+    })),
+    { label: t("Best speed trap"), a: topSpeed(da), b: topSpeed(db), format: (v) => `${v} km/h`, gap: (v) => `${v} km/h` },
+  ];
+  const race: VersusRow[] = [
+    { label: t("Starting position"), a: gridOf(da)?.position, b: gridOf(db)?.position, format: (v) => `P${v}`, lower: true },
+    { label: t("Finishing position"), a: resultOf(da)?.position, b: resultOf(db)?.position, format: (v) => `P${v}`, lower: true },
+    { label: t("Laps with a time"), a: la.length, b: lb.length, format: String, meter: true },
+    { label: t("Pit stops"), a: pitA.length || null, b: pitB.length || null, format: String, lower: true, meter: true },
+    { label: t("Time in the pit lane"), a: pitA.length ? laneTime(pitA) : null, b: pitB.length ? laneTime(pitB) : null, format: (v) => t("{v}s", { v: num(v, 1) }), lower: true, meter: true },
   ];
 
   return (
-    <div className="space-y-6">
-      <div className="grid items-stretch gap-4 md:grid-cols-[1fr_auto_1fr]">
-        <DriverCard label="Driver A" driver={da} drivers={drivers} onChange={setA} best={bestA} laps={la.length} top={topSpeed(da)} />
-        <div className="flex items-center justify-center">
-          <Badge variant="outline" className="size-10 rounded-full font-medium">
-            VS
-          </Badge>
-        </div>
-        <DriverCard label="Driver B" driver={db} drivers={drivers} onChange={setB} best={bestB} laps={lb.length} top={topSpeed(db)} />
+    <PageShell
+      variant="duel"
+      title={t("{a} vs {b}", { a: lastName(da), b: lastName(db) })}
+      team={teamColor(da)}
+      teamB={teamColor(db)}
+      controls={
+        <>
+          <SelectField label={t("First driver")} value={da ? String(da.driver_number) : ""} onValueChange={(v) => setA(Number(v))} options={driverOptions(drivers)} />
+          <SelectField label={t("Second driver")} value={db ? String(db.driver_number) : ""} onValueChange={(v) => setB(Number(v))} options={driverOptions(drivers)} />
+        </>
+      }
+      hero={
+        <dl className="duel">
+          <Duel label={t("Best lap")} a={bestA} b={bestB} format={fmtLap} lower />
+          <Duel label={t("Speed trap")} a={topSpeed(da)} b={topSpeed(db)} format={(v) => `${v} km/h`} />
+          <Duel label={t("Finish")} a={resultOf(da)?.position} b={resultOf(db)?.position} format={(v) => `P${v}`} lower />
+        </dl>
+      }
+      art={
+        <>
+          <Person driver={da} />
+          <Person driver={db} />
+        </>
+      }
+    >
+      <div className="board board-3">
+        <Card className="wide">
+          <CardHeader>
+            <CardTitle>{t("Who was quicker, lap by lap")}</CardTitle>
+            <CardDescription>{t("More dots, bigger gap: under 0.1s, 0.25s, 0.5s, 1s, then anything over")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {shared.length ? (
+              <DotMatrix
+                rows={11}
+                yLabels={{ 2: da?.name_acronym ?? "A", 5: t("Level"), 8: db?.name_acronym ?? "B" }}
+                xLabels={[t("Lap {n}", { n: shared[0].lap }), t("Lap {n}", { n: shared.at(-1)!.lap })]}
+                label={lapsLine}
+                columns={shared.map(({ lap, gap }) => {
+                  const size = Math.abs(gap);
+                  const steps = gap === 0 ? 0 : 1 + [0.1, 0.25, 0.5, 1].filter((t) => size >= t).length;
+                  return {
+                    key: lap,
+                    tip: gap === 0 ? t("Lap {n}: level", { n: lap }) : t("Lap {n}: {name} by {gap}", { n: lap, name: gap > 0 ? nameA : nameB, gap: seconds(size) }),
+                    dots: [
+                      { row: 5, color: "var(--muted-foreground)", opacity: 0.35 },
+                      ...Array.from({ length: steps }, (_, k) => ({ row: gap > 0 ? 4 - k : 6 + k, color: gap > 0 ? inkA : inkB, opacity: 1 - k * 0.13 })),
+                    ],
+                  };
+                })}
+              />
+            ) : (
+              <ChartEmpty loading={!laps.length} text={t("These two have no timed laps in common in this session.")} />
+            )}
+          </CardContent>
+        </Card>
+        <Insight title={headline} team={(wonA >= wonB ? da : db)?.team_name} color={teamColor(wonA >= wonB ? da : db)} to="/telemetry" action={t("Open telemetry")}>
+          {bestMargin && (bestMargin.name === ahead ? t("{name} also has the best single lap of the two, by {gap}s.", bestMargin) : t("{name} has the best single lap of the two, by {gap}s.", bestMargin))}
+        </Insight>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Lap time comparison</CardTitle>
-          <CardDescription>Recorded laps · seconds · lower is faster</CardDescription>
+          <CardTitle>{t("Lap times")}</CardTitle>
+          <CardDescription>{t("Seconds per lap, lower is faster. The spikes are pit stops and safety cars.")}</CardDescription>
         </CardHeader>
         <CardContent>
           {data.length ? (
             <ChartContainer config={config} className="aspect-auto h-80 w-full">
-              <LineChart data={data} margin={{ left: -8, right: 8 }}>
+              <LineChart data={data} margin={{ left: -8, right: 14, top: 10 }}>
                 <CartesianGrid vertical={false} />
-                <XAxis dataKey="lap" tickLine={false} axisLine={false} tickMargin={8} />
+                <XAxis dataKey="lap" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
                 <YAxis tickLine={false} axisLine={false} domain={["dataMin - 1", "dataMax + 1"]} tickFormatter={(v) => Number(v).toFixed(0)} />
-                <ChartTooltip cursor={tooltipCursor} content={<ChartTooltipContent labelFormatter={(_, pl) => `Lap ${pl?.[0]?.payload?.lap}`} />} />
+                <ChartTooltip cursor={tooltipCursor} content={<ChartTooltipContent labelFormatter={(_, pl) => t("Lap {n}", { n: pl?.[0]?.payload?.lap })} />} />
                 <ChartLegend content={<ChartLegendContent />} />
-                <Line dataKey="A" stroke="var(--color-A)" strokeWidth={2} dot={false} connectNulls />
-                <Line dataKey="B" stroke="var(--color-B)" strokeWidth={2} dot={false} connectNulls />
+                <Line dataKey="A" type="monotone" stroke="var(--color-A)" strokeWidth={2.5} dot={endDot(data.length - 1, inkA)} connectNulls isAnimationActive={false} />
+                <Line dataKey="B" type="monotone" stroke="var(--color-B)" strokeWidth={2.5} dot={endDot(data.length - 1, inkB)} connectNulls isAnimationActive={false} />
               </LineChart>
             </ChartContainer>
           ) : (
-            <ChartEmpty loading={false} text="Lap times are not available in this session." />
+            <ChartEmpty loading={!laps.length} text={t("Lap times are not available in this session.")} />
           )}
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="pb-0">
+      <div className="board board-2">
+        <Card>
           <CardHeader>
-            <CardTitle>Performance metrics</CardTitle>
-            <CardDescription>Calculated from records in the selected session</CardDescription>
+            <CardTitle>{t("Pace")}</CardTitle>
           </CardHeader>
-          <CardContent className="px-0">
-            <HeadToHead da={da} db={db} rows={metrics} />
+          <CardContent>
+            <Versus a={nameA} b={nameB} colors={[inkA, inkB]} rows={pace} />
           </CardContent>
         </Card>
-        <Card className="pb-0">
+        <Card>
           <CardHeader>
-            <CardTitle>Sector comparison</CardTitle>
-            <CardDescription>Fastest recorded sector per driver · delta is A − B</CardDescription>
+            <CardTitle>{t("Session")}</CardTitle>
           </CardHeader>
-          <CardContent className="px-0">
-            <HeadToHead
-              da={da}
-              db={db}
-              rows={["duration_sector_1", "duration_sector_2", "duration_sector_3"].map((field, i) => {
-                const x = bestSector(da, field);
-                const y = bestSector(db, field);
-                const delta = x != null && y != null ? Math.round((x - y) * 1000) : null;
-                return [
-                  <span className="flex items-center gap-2">
-                    Sector {i + 1}
-                    {delta != null && (
-                      <Badge variant="secondary" className="font-mono">
-                        {delta > 0 ? "+" : ""}
-                        {delta}ms
-                      </Badge>
-                    )}
-                  </span>,
-                  x == null ? "—" : `${x.toFixed(3)}s`,
-                  y == null ? "—" : `${y.toFixed(3)}s`,
-                ];
-              })}
-            />
+          <CardContent>
+            <Versus a={nameA} b={nameB} colors={[inkA, inkB]} rows={race} />
           </CardContent>
         </Card>
       </div>
+    </PageShell>
+  );
+}
+
+// Dims the weaker of the two values.
+function Duel({ label, a, b, format, lower }: { label: string; a?: number | null; b?: number | null; format: (v: number) => string; lower?: boolean }) {
+  const better = (x?: number | null, y?: number | null) => x == null || y == null || x === y || x < y === !!lower;
+  return (
+    <div>
+      <dd data-better={better(a, b)}>{a == null ? "—" : format(a)}</dd>
+      <dt>{label}</dt>
+      <dd data-better={better(b, a)}>{b == null ? "—" : format(b)}</dd>
     </div>
-  );
-}
-
-function HeadToHead({ da, db, rows }: { da?: Driver; db?: Driver; rows: [ReactNode, ReactNode, ReactNode][] }) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className="pl-(--card-spacing)">Metric</TableHead>
-          <TableHead className="text-right" style={{ color: teamColor(da) }}>
-            {da?.name_acronym ?? "A"}
-          </TableHead>
-          <TableHead className="pr-(--card-spacing) text-right" style={{ color: teamColor(db) }}>
-            {db?.name_acronym ?? "B"}
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map(([label, x, y], i) => (
-          <TableRow key={i}>
-            <TableCell className="pl-(--card-spacing) text-muted-foreground">{label}</TableCell>
-            <TableCell className="text-right font-mono">{x}</TableCell>
-            <TableCell className="pr-(--card-spacing) text-right font-mono">{y}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
-
-function DriverCard({
-  label,
-  driver,
-  drivers,
-  onChange,
-  best,
-  laps,
-  top,
-}: {
-  label: string;
-  driver?: Driver;
-  drivers: Driver[];
-  onChange: (n: number) => void;
-  best: number | null;
-  laps: number;
-  top: number | null;
-}) {
-  return (
-    <Card className="relative" style={{ "--team": teamColor(driver) } as CSSProperties}>
-      <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-(--team)" />
-      <CardHeader>
-        <SelectField
-          label={label}
-          value={driver ? String(driver.driver_number) : ""}
-          onValueChange={(v) => onChange(Number(v))}
-          options={driverOptions(drivers)}
-        />
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-center gap-4">
-          <DriverAvatar driver={driver} className="size-16 ring-2 ring-(--team)" />
-          <div className="min-w-0">
-            <p className="text-2xl font-medium tracking-tight">{driver?.name_acronym ?? "—"}</p>
-            <p className="truncate text-sm text-muted-foreground">{driver?.full_name ?? "Select a driver"}</p>
-            <p className="truncate font-mono text-xs text-muted-foreground">
-              #{driver?.driver_number ?? "—"} · {driver?.team_name ?? "—"}
-            </p>
-          </div>
-        </div>
-        <Separator />
-        <dl className="grid grid-cols-3 gap-2 text-center">
-          {[
-            ["Best lap", fmtLap(best)],
-            ["Laps", laps || "—"],
-            ["Speed trap", top ? `${top}` : "—"],
-          ].map(([k, v]) => (
-            <div key={k as string} className="space-y-1">
-              <dt className="text-xs text-muted-foreground">{k}</dt>
-              <dd className="font-mono text-sm font-medium">{v}</dd>
-            </div>
-          ))}
-        </dl>
-      </CardContent>
-    </Card>
   );
 }

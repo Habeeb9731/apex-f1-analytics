@@ -7,7 +7,9 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ThemeProvider } from '@/components/theme';
+import { SmoothScroll } from '@/components/smooth-scroll';
 import './index.css';
+import './motion.css';
 
 
 const cacheLifetime = 1000 * 60 * 60 * 24;
@@ -46,6 +48,7 @@ createRoot(document.getElementById('root')!).render(
       <BrowserRouter>
         <ThemeProvider>
           <TooltipProvider>
+            <SmoothScroll />
             <App />
           </TooltipProvider>
         </ThemeProvider>
